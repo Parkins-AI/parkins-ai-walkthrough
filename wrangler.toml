@@ -47,6 +47,12 @@ routes = [
   { pattern = "beta.walkthrough.parkins.ai", custom_domain = true }
 ]
 
+# Walkthrough is a section of Gallery (2 Dec 2026): page links on beta go to Gallery beta
+# (src/index.js galleryRedirect). Production has no such var: Gallery's production is held,
+# so walkthrough.parkins.ai is unchanged until Graham takes Gallery to production.
+[env.beta.vars]
+GALLERY_REDIRECT = "https://beta.gallery.parkins.ai"
+
 [env.beta.assets]
 directory = "./public"
 binding = "ASSETS"

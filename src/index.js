@@ -6,6 +6,12 @@ export default {
       return handleAPI(request, env, url);
     }
 
+    // Walkthrough lives inside Gallery (2 Dec 2026). Where GALLERY_REDIRECT is set (beta only for now:
+    // Gallery's production is held), page links go to Gallery's section, keeping the entry code.
+    // /api/* stays served here so a page already open (or cached) keeps working.
+    const to = galleryRedirect(env, request, url);
+    if (to) return Response.redirect(to, 302);
+
     // Static assets that must not be rewritten to index.html
     const STATIC = new Set(['/sw.js', '/manifest.json', '/icon.svg']);
     if (STATIC.has(url.pathname)) {
@@ -20,6 +26,19 @@ export default {
     return env.ASSETS.fetch(spaReq);
   },
 };
+
+const WALKTHROUGH_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+/** Where a page request goes in Gallery, or null (not configured, not a page link, or not a plain GET). */
+export function galleryRedirect(env, request, url) {
+  const base = env && env.GALLERY_REDIRECT;
+  if (!base || (request.method !== 'GET' && request.method !== 'HEAD')) return null;
+  const path = url.pathname.replace(/^\/+|\/+$/g, '');
+  if (path.startsWith('api/') || path === 'api' || ['sw.js', 'manifest.json', 'icon.svg'].includes(path)) return null;
+  if (path === '') return `${base}/walkthroughs`;
+  if (!WALKTHROUGH_ID.test(path)) return null;
+  return `${base}/walkthroughs/${path}${url.search}`;
+}
 
 async function handleAPI(request, env, url) {
   const parts = url.pathname.slice(1).split('/'); // strip leading /
