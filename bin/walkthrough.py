@@ -592,6 +592,12 @@ def publish_panel(wid: str, *, title: str, subtitle: str = "", body: str,
         sections.append(target)
     target.setdefault("panels", []).append(panel_id)
 
+    # A new panel has no cast.mp4 yet. Clear the full-walkthrough baked flag so
+    # casting falls back to rotating the panel's images rather than queueing a
+    # 404 for the new panel; a later prebake restores it after verifying every
+    # panel.
+    manifest.pop("cast_baked", None)
+
     write_manifest(wid, manifest)
     upload_manifest(wid)
     return panel_id

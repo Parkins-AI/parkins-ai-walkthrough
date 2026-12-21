@@ -23,8 +23,9 @@
   --text: #e8e8f0;
   --muted: rgba(232, 232, 240, 0.42);
   --border: rgba(255, 255, 255, 0.08);
-  --header-h: 52px;
-  --bottom-h: 44px;
+  --header-h: 56px;
+  --dock-h: 64px;
+  --bottom-h: 118px;
   --accent-r: 0;
   --accent-g: 255;
   --accent-b: 242;
@@ -38,38 +39,55 @@ html, body {
   font-family: var(--font-body);
 }
 
-/* ── Header (transparent overlay) ─────────────────────────────────────────── */
+/* ── Header — legible over photography ────────────────────────────────────── */
 #header {
   position: fixed; top: 0; left: 0; right: 0; height: var(--header-h);
-  display: flex; align-items: center; padding: 0 18px; gap: 14px;
-  background: linear-gradient(to bottom, rgba(10,10,15,0.88) 0%, transparent 100%);
-  z-index: 20; pointer-events: none;
+  display: flex; align-items: center;
+  padding: 0 max(14px, env(safe-area-inset-left)) 0 14px; gap: 10px;
+  background: rgba(10,10,15,0.82);
+  background: color-mix(in srgb, var(--primary) 84%, transparent);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border);
+  z-index: 30; pointer-events: none;
 }
 #header > * { pointer-events: all; }
 
+#home-btn {
+  width: 36px; height: 36px; border-radius: 9px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--border); background: rgba(255,255,255,0.04);
+  color: var(--text); text-decoration: none; font-size: 17px; line-height: 1;
+  opacity: 1; flex-shrink: 0; transition: border-color 0.2s, background 0.2s;
+}
+#home-btn:hover { border-color: var(--accent); background: rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.1); }
+
 #map-btn {
-  width: 36px; height: 36px; border-radius: 8px;
-  border: 1px solid var(--border); background: rgba(10,10,15,0.6);
-  backdrop-filter: blur(8px); color: var(--text);
+  width: 36px; height: 36px; border-radius: 9px;
+  border: 1px solid var(--border); background: rgba(255,255,255,0.04);
+  color: var(--text);
   cursor: pointer; font-size: 1rem; display: flex;
   align-items: center; justify-content: center;
   transition: border-color 0.2s, background 0.2s; flex-shrink: 0;
 }
-#map-btn:hover { border-color: var(--accent); background: rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.08); }
+#map-btn:hover { border-color: var(--accent); background: rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.1); }
 
 #wt-title {
-  flex: 1; font-size: 0.72rem; font-weight: 600; font-family: var(--font-heading);
-  letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent);
-  opacity: 0.7; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  flex: 1; min-width: 0;
+  font-size: 0.78rem; font-weight: 600; font-family: var(--font-heading);
+  letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--text); opacity: 0.96; text-shadow: 0 1px 8px rgba(0,0,0,0.55);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 
-#music-btn {
-  background: rgba(10,10,15,0.6); backdrop-filter: blur(8px);
-  border: 1px solid var(--border); color: var(--muted);
-  padding: 5px 14px; border-radius: 20px; font-size: 0.78rem;
-  cursor: pointer; transition: border-color 0.2s, color 0.2s; flex-shrink: 0;
+#music-btn, #offline-btn {
+  height: 36px;
+  background: rgba(255,255,255,0.04); backdrop-filter: blur(8px);
+  border: 1px solid var(--border); color: var(--text);
+  padding: 0 12px; border-radius: 9px; font-size: 0.78rem;
+  cursor: pointer; transition: border-color 0.2s, color 0.2s, background 0.2s;
+  flex-shrink: 0; align-items: center; justify-content: center;
 }
-#music-btn:hover { border-color: var(--accent); color: var(--text); }
+#music-btn:hover, #offline-btn:hover { border-color: var(--accent); background: rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.1); }
 #music-btn.on { border-color: var(--accent); color: var(--accent); }
 
 /* ── Stage — full viewport, perspective container ──────────────────────────── */
@@ -119,9 +137,10 @@ html, body {
   transform: none;
 }
 
-/* ── Image section (top ~62%) ─────────────────────────────────────────────── */
+/* ── Image section (top ~54%) ─────────────────────────────────────────────── */
 .panel-img-section {
-  flex: 0 0 62%;
+  flex: 0 0 54%;
+  min-height: 210px;
   position: relative;
   overflow: hidden;
   background: #080810;
@@ -157,108 +176,93 @@ html, body {
   letter-spacing: -0.02em; user-select: none;
 }
 
-/* Meta label overlay on image (top-left, below header) */
-.panel-meta {
-  position: absolute; top: calc(var(--header-h) + 14px); left: 18px;
-  font-size: 0.65rem; letter-spacing: 0.18em; text-transform: uppercase;
-  font-family: var(--font-heading);
-  color: var(--accent); opacity: 0;
-  transition: opacity 0.45s ease; transition-delay: 0.3s;
-  z-index: 3;
-}
-.panel-view.settling .panel-meta,
-.panel-view.active .panel-meta { opacity: 0.65; }
-
-.panel-section-lbl {
-  position: absolute; top: calc(var(--header-h) + 36px); left: 18px;
-  font-size: 0.62rem; letter-spacing: 0.14em; text-transform: uppercase;
-  font-family: var(--font-heading);
-  color: var(--muted); opacity: 0;
-  transition: opacity 0.4s ease; transition-delay: 0.25s;
-  z-index: 3;
-}
-.panel-view.settling .panel-section-lbl,
-.panel-view.active .panel-section-lbl { opacity: 1; }
-
-/* Nav arrows overlaid on image sides */
-.btn-nav {
-  position: absolute; top: 50%; transform: translateY(-50%);
-  width: 40px; height: 40px; border-radius: 50%;
-  border: 1px solid rgba(255,255,255,0.22);
-  background: rgba(10,10,15,0.6); backdrop-filter: blur(8px);
-  color: var(--text); cursor: pointer; font-size: 1.1rem;
-  display: flex; align-items: center; justify-content: center;
-  transition: border-color 0.2s, background 0.2s;
-  z-index: 5;
-}
-.btn-nav:hover { border-color: var(--accent); background: rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.12); }
-.btn-nav:disabled { opacity: 0.15; cursor: not-allowed; pointer-events: none; }
-.btn-prev { left: 14px; }
-.btn-next { right: 14px; }
-
-/* ── Text section (bottom ~38%) ───────────────────────────────────────────── */
+/* ── Text section (bottom ~46%, scrolls as long-form prose) ──────────────── */
 .panel-text-section {
-  flex: 1;
+  flex: 1; min-height: 0;
   position: relative;
   overflow-y: auto; overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   scrollbar-width: none;
-  padding: 12px 28px calc(var(--bottom-h) + 70px) 28px;
+  padding: 16px 20px calc(var(--bottom-h) + env(safe-area-inset-bottom, 0px)) 20px;
   background: var(--primary);
 }
 .panel-text-section::-webkit-scrollbar { display: none; }
 
+.panel-eyebrow {
+  font-size: 0.62rem; letter-spacing: 0.16em; text-transform: uppercase;
+  font-family: var(--font-heading); color: var(--accent); opacity: 0.8;
+  margin-bottom: 6px;
+}
 .panel-title {
   font-family: var(--font-heading);
-  font-size: clamp(16px, 2.8vw, 30px); font-weight: 700; line-height: 1.2;
+  font-size: clamp(22px, 6vw, 32px); font-weight: 700; line-height: 1.18;
   color: var(--text); margin-bottom: 6px;
-  text-shadow: 0 0 14px rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.5), 0 0 28px rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.15);
+  text-shadow: 0 0 14px rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.35), 0 0 28px rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.12);
   opacity: 0; transform: translateY(10px);
-  transition: opacity 0.5s ease, transform 0.5s ease; transition-delay: 0.45s;
+  transition: opacity 0.5s ease, transform 0.5s ease; transition-delay: 0.35s;
 }
 .panel-view.settling .panel-title,
 .panel-view.active .panel-title { opacity: 1; transform: translateY(0); }
 
 .panel-subtitle {
-  font-size: 0.85rem; color: var(--accent); opacity: 0; font-weight: 400;
-  letter-spacing: 0.02em; margin-bottom: 14px;
+  font-size: 0.9rem; color: var(--accent); opacity: 0; font-weight: 400;
+  letter-spacing: 0.02em; margin-bottom: 12px;
   transform: translateY(6px);
-  transition: opacity 0.5s ease, transform 0.5s ease; transition-delay: 0.58s;
+  transition: opacity 0.5s ease, transform 0.5s ease; transition-delay: 0.45s;
 }
 .panel-view.settling .panel-subtitle,
-.panel-view.active .panel-subtitle { opacity: 0.75; transform: translateY(0); }
+.panel-view.active .panel-subtitle { opacity: 0.9; transform: translateY(0); }
 
-.panel-text { font-size: 0.98rem; line-height: 1.78; }
+.panel-text { font-size: 1.02rem; line-height: 1.68; color: var(--text); margin-bottom: 14px; }
+.panel-text:empty { display: none; }
 
 .sentence {
   opacity: 0; display: inline;
   transition: opacity 0.55s ease;
 }
-.sentence.visible { opacity: 0.82; }
+.sentence.visible { opacity: 0.92; }
 
-/* ── Read more — floating bottom-left ────────────────────────────────────── */
-.btn-readmore {
-  position: absolute;
-  bottom: calc(var(--bottom-h) + 14px); left: 18px; z-index: 6;
-  padding: 9px 20px;
-  background: rgba(10,10,15,0.8); backdrop-filter: blur(10px);
-  border: 1px solid var(--accent); color: var(--accent);
-  border-radius: 4px; cursor: pointer; font-size: 0.85rem; font-weight: 500;
-  letter-spacing: 0.02em;
-  box-shadow: 0 0 12px rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.15);
-  transition: background 0.2s, color 0.2s, box-shadow 0.2s;
+/* Long-form story, shown inline — no Read more click required. */
+.panel-article {
+  font-size: 0.98rem; line-height: 1.75; color: var(--text);
+  opacity: 0.86;
+  padding-top: 14px; border-top: 1px solid var(--border);
+  padding-bottom: 8px;
 }
-.btn-readmore:hover { background: var(--accent); color: var(--primary); box-shadow: 0 0 20px rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.4); }
+.panel-article > :first-child { margin-top: 0; }
+.panel-article p { margin: 0 0 1em; }
+.panel-article h1, .panel-article h2, .panel-article h3 {
+  font-family: var(--font-heading); color: var(--text); line-height: 1.25;
+}
+.panel-article h1 { font-size: 1.35rem; margin: 0 0 0.6em; }
+.panel-article h2 { font-size: 1.12rem; margin: 1.25em 0 0.45em; }
+.panel-article h3 { font-size: 1rem; margin: 1em 0 0.35em; }
+.panel-article strong { font-weight: 600; }
+.panel-article em { font-style: italic; }
+.panel-article blockquote {
+  border-left: 3px solid var(--accent); padding-left: 0.9em;
+  margin: 0.9em 0; font-style: italic; opacity: 0.92;
+}
+.panel-article ul, .panel-article ol { padding-left: 1.3em; margin: 0 0 1em; }
+.panel-article li { margin-bottom: 0.3em; }
+.panel-article hr { border: none; border-top: 1px solid var(--border); margin: 1.25em 0; }
+.panel-article code { font-family: monospace; font-size: 0.9em; }
 
-/* ── Bottom bar — narration progress ─────────────────────────────────────── */
+/* ── Bottom dock — persistent Back / Next / progress ──────────────────────── */
 #bottom-bar {
   position: fixed; bottom: 0; left: 0; right: 0;
-  height: var(--bottom-h); z-index: 22;
-  background: linear-gradient(to top, rgba(10,10,15,0.9) 0%, transparent 100%);
-  display: flex; flex-direction: column; justify-content: flex-end;
-  pointer-events: none;
+  z-index: 25;
+  background: rgba(10,10,15,0.88);
+  background: color-mix(in srgb, var(--primary) 90%, transparent);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  border-top: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  pointer-events: all;
 }
 #nar-track {
-  height: 3px; background: rgba(255,255,255,0.06);
+  height: 3px; background: rgba(255,255,255,0.07);
   position: relative; overflow: hidden; flex-shrink: 0;
 }
 #nar-fill {
@@ -267,39 +271,60 @@ html, body {
   box-shadow: 0 0 8px rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.6);
   transition: width 0.4s linear;
 }
-#bottom-inner {
-  height: calc(var(--bottom-h) - 2px);
-  display: flex; align-items: center; padding: 0 18px;
-  pointer-events: all;
+#nar-row {
+  display: none; align-items: center; gap: 8px;
+  padding: 7px 14px 0; min-height: 36px;
 }
+#bottom-bar.has-nar #nar-row { display: flex; }
 #nar-label {
-  font-size: 0.7rem; color: var(--muted); letter-spacing: 0.06em; flex: 1;
+  flex: 1; min-width: 0;
+  font-size: 0.76rem; color: var(--muted); letter-spacing: 0.04em;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-
-/* ── Continue button ─────────────────────────────────────────────────────── */
-#continue-btn {
-  position: fixed; bottom: calc(var(--bottom-h) + 16px); left: 50%;
-  transform: translateX(-50%);
-  padding: 11px 34px;
-  border: 1px solid rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.45);
-  background: rgba(10, 10, 15, 0.75); backdrop-filter: blur(10px);
-  color: var(--accent); border-radius: 4px; font-size: 0.88rem;
-  font-family: var(--font-heading);
-  font-weight: 500; letter-spacing: 0.06em; cursor: pointer;
-  opacity: 0; pointer-events: none;
-  box-shadow: 0 0 12px rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.15);
-  transition: opacity 0.5s ease, border-color 0.2s, background 0.2s, box-shadow 0.2s;
-  z-index: 25;
+.nar-ctrl {
+  width: 34px; height: 34px; border-radius: 999px;
+  border: 1px solid var(--border); background: rgba(255,255,255,0.04);
+  color: var(--text); cursor: pointer; font-size: 0.95rem;
+  display: inline-flex; align-items: center; justify-content: center;
+  flex-shrink: 0; transition: border-color 0.2s, color 0.2s, background 0.2s;
+}
+.nar-ctrl:hover { border-color: var(--accent); color: var(--accent); background: rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.1); }
+#nav-dock {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 14px; min-height: var(--dock-h);
+}
+.dock-btn {
+  flex: 1; min-width: 0; height: 44px;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  padding: 0 12px; border-radius: 10px;
+  border: 1px solid var(--border); background: rgba(255,255,255,0.045);
+  color: var(--text); cursor: pointer;
+  font-family: var(--font-heading); font-size: 0.8rem; font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase;
+  transition: border-color 0.2s, color 0.2s, background 0.2s, box-shadow 0.2s, opacity 0.2s;
+  white-space: nowrap;
+}
+.dock-btn:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); background: rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.1); }
+.dock-btn.primary { border-color: rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.45); color: var(--accent); background: rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.08); }
+.dock-btn.primary.ready {
+  border-color: var(--accent);
+  background: rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.16);
   animation: pulse-glow 2.4s ease-in-out infinite;
 }
-#continue-btn.visible { opacity: 1; pointer-events: all; }
-#continue-btn:hover {
-  background: rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.12); border-color: var(--accent);
-  box-shadow: 0 0 24px rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.4);
+.dock-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+.dock-count {
+  flex: 0 0 auto; height: 44px; min-width: 68px;
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 0 10px; border-radius: 10px;
+  border: 1px solid var(--border); background: transparent;
+  color: var(--muted); cursor: pointer;
+  font-family: var(--font-heading); font-size: 0.74rem; letter-spacing: 0.08em;
+  transition: border-color 0.2s, color 0.2s;
 }
+.dock-count:hover { border-color: var(--accent); color: var(--text); }
 @keyframes pulse-glow {
   0%, 100% { box-shadow: 0 0 12px rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.15), 0 0 0 0 rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.25); }
-  50%       { box-shadow: 0 0 12px rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.15), 0 0 0 10px rgba(var(--accent-r),var(--accent-g),var(--accent-b),0); }
+  50%       { box-shadow: 0 0 12px rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.15), 0 0 0 8px rgba(var(--accent-r),var(--accent-g),var(--accent-b),0); }
 }
 
 /* ── Sidebar (floating overlay) ─────────────────────────────────────────── */
@@ -521,9 +546,10 @@ html, body {
 @media (max-width: 540px) {
   #menu-view { padding: 56px 14px 40px; overflow-x: hidden; }
   #menu-grid { grid-template-columns: 1fr; gap: 14px; }
-  .panel-text-section { padding: 10px 18px calc(var(--bottom-h) + 70px) 18px; }
-  .btn-readmore { left: 14px; }
-  .btn-nav { width: 34px; height: 34px; font-size: 0.95rem; }
+  #nav-dock { gap: 8px; padding: 9px 12px; }
+  #nar-row { padding: 6px 12px 0; }
+  .dock-btn { font-size: 0.76rem; letter-spacing: 0.06em; }
+  .dock-count { min-width: 60px; font-size: 0.7rem; }
 }
 @media (max-width: 720px) {
   #sidebar { width: 85vw; max-width: 320px; }
@@ -598,13 +624,18 @@ html, body {
   .panel-img-wrap img { max-width: 100%; max-height: 100%; }
   /* No text sits below the image in split mode — drop the bottom blend fade. */
   .panel-img-section::after { display: none; }
+  .panel-img-section { min-height: 0; }
   .panel-text-section {
-    flex: 1;
-    padding: clamp(40px, 9vh, 96px) 52px calc(var(--bottom-h) + 48px) 52px;
+    flex: 1; min-height: 0;
+    padding: clamp(32px, 7vh, 76px) 48px calc(var(--bottom-h) + 24px) 48px;
   }
   .panel-text-section > * { max-width: 620px; }
+  .panel-eyebrow { font-size: 0.65rem; }
   .panel-title { font-size: clamp(26px, 2.6vw, 38px); }
   .panel-text { font-size: 1.05rem; }
+  .panel-article { font-size: 1.02rem; }
+  #nav-dock { max-width: 760px; margin: 0 auto; width: 100%; }
+  #nar-row { max-width: 760px; margin: 0 auto; width: 100%; }
 }
 
 /* ── Image loading / retry states ─────────────────────────────────────────── */
@@ -625,14 +656,7 @@ html, body {
 }
 
 /* ── Offline / save button ─────────────────────────────────────────────────── */
-#offline-btn {
-  background: rgba(10,10,15,0.6); backdrop-filter: blur(8px);
-  border: 1px solid var(--border); color: var(--muted);
-  padding: 5px 12px; border-radius: 20px; font-size: 0.76rem;
-  cursor: pointer; transition: border-color 0.2s, color 0.2s, opacity 0.2s;
-  flex-shrink: 0; display: none;
-}
-#offline-btn:hover { border-color: var(--accent); color: var(--text); }
+#offline-btn { display: none; }
 #offline-btn.saving { color: var(--accent); opacity: 0.65; cursor: default; border-color: rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.35); }
 #offline-btn.saved  { border-color: var(--accent); color: var(--accent); cursor: default; }
 
@@ -741,19 +765,10 @@ html, body {
 }
 .video-unmute:hover { background: rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.18); }
 
-/* ── Narration controls ─────────────────────────────────────────────────────── */
-.nar-ctrl {
-  background: none; border: none; color: var(--muted);
-  cursor: pointer; font-size: 1.05rem; padding: 2px 7px;
-  line-height: 1; flex-shrink: 0;
-  transition: color 0.2s;
-}
-.nar-ctrl:hover { color: var(--text); }
-
 /* ── Resume-position prompt ─────────────────────────────────────────────────── */
 #resume-prompt {
   position: fixed;
-  bottom: calc(var(--bottom-h) + 16px);
+  bottom: calc(var(--dock-h) + 34px);
   left: 50%; transform: translateX(-50%);
   width: max-content; max-width: calc(100vw - 32px);
   background: rgba(14,14,22,0.93); backdrop-filter: blur(12px);
@@ -877,9 +892,6 @@ html, body {
   border-color: var(--accent);
 }
 
-#home-btn { color: inherit; text-decoration: none; font-size: 18px;
-  padding: 4px 6px; line-height: 1; opacity: 0.85; }
-#home-btn:hover { opacity: 1; }
 </style>
 </head>
 <body>
@@ -901,7 +913,7 @@ html, body {
        reachable in both directions. -->
   <a id="home-btn" href="https://parkins.ai/" aria-label="Back to The City"
      title="Back to The City">&#127961;&#65039;</a>
-  <button id="map-btn" aria-label="Map">⊞</button>
+  <button id="map-btn" aria-label="Panel list" title="Panel list">⊞</button>
   <span id="wt-title">Loading…</span>
   <google-cast-launcher id="cast-btn" style="display:none" aria-label="Cast to TV"></google-cast-launcher>
   <button id="music-btn" style="display:none">♪ Music</button>
@@ -938,13 +950,17 @@ html, body {
 
 <div id="bottom-bar">
   <div id="nar-track"><div id="nar-fill"></div></div>
-  <div id="bottom-inner">
+  <div id="nar-row">
     <div id="nar-label"></div>
     <button id="nar-pause-btn" class="nar-ctrl" style="display:none" aria-label="Pause narration">⏸</button>
     <button id="nar-restart-btn" class="nar-ctrl" style="display:none" aria-label="Restart narration">↺</button>
   </div>
+  <div id="nav-dock">
+    <button id="prev-btn" class="dock-btn" aria-label="Previous panel">← Back</button>
+    <button id="progress-btn" class="dock-count" aria-label="Open panel list">– / –</button>
+    <button id="next-btn" class="dock-btn primary" aria-label="Next panel">Next →</button>
+  </div>
 </div>
-<button id="continue-btn" aria-label="Continue to next panel">Continue ▶</button>
 
 <div id="resume-prompt">
   <span id="resume-msg"></span>
@@ -1109,8 +1125,7 @@ const PRESETS = {
                0 0 40px rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.12);
 }
 /* Buttons: sharp corners, italic, generous letter-spacing */
-#continue-btn { border-radius: 1px; letter-spacing: 0.1em; font-style: italic; }
-.btn-readmore  { border-radius: 1px; letter-spacing: 0.04em; font-style: italic; }
+.dock-btn.primary { border-radius: 1px; letter-spacing: 0.1em; font-style: italic; }
 /* Drawer article: headings in heading font, italic */
 #drawer-article h1, #drawer-article h2 {
   font-family: var(--font-heading); font-style: italic; font-weight: 600;
@@ -1197,7 +1212,8 @@ function buildSectionIndex() {
 
 // ── State ──────────────────────────────────────────────────────────────────
 let manifest = null, currentIdx = -1, musicOn = false, wid = '', narPaused = false;
-let navigating = false;
+let navigating = false, pendingNav = null;
+let narTitle = '';
 let resumeTarget = 0, resumeDismissTimer = null;
 let drawerOpen = false;
 let castSession = null, castPlayer = null, castCtrl = null;
@@ -1208,7 +1224,7 @@ let castQueueIds = [], castQueueLoading = false;
 // that change is not mistaken for the TV moving by itself.
 let castJumpInFlight = false;
 let castAvailable = false, castMediaHad = false, castHolding = false;
-let castContinueTimer = null;
+let castContinueTimer = null, castSlideshowTimer = null, castCurrentStill = null;
 // Every deferred showContinue goes through this so teardown can cancel it. An
 // orphaned one firing after disconnect is what makes the phone look like it
 // "reset" on its own.
@@ -1223,7 +1239,10 @@ const $wtTitle    = document.getElementById('wt-title');
 const $stage      = document.getElementById('stage');
 const $narFill    = document.getElementById('nar-fill');
 const $narLabel   = document.getElementById('nar-label');
-const $continuBtn = document.getElementById('continue-btn');
+const $bottomBar  = document.getElementById('bottom-bar');
+const $prevBtn    = document.getElementById('prev-btn');
+const $nextBtn    = document.getElementById('next-btn');
+const $progressBtn = document.getElementById('progress-btn');
 const $drawer     = document.getElementById('drawer');
 const $dTitle     = document.getElementById('drawer-title');
 const $dArt       = document.getElementById('drawer-article');
@@ -1272,8 +1291,24 @@ function dismissSidebar() {
 }
 
 $mapBtn.addEventListener('click', openSidebar);
+$progressBtn.addEventListener('click', openSidebar);
 $sbClose.addEventListener('click', dismissSidebar);
 $sbBack.addEventListener('click', dismissSidebar);
+
+function updateNavControls() {
+  if (!manifest) return;
+  const total = manifest.panels.length;
+  const atStart = currentIdx <= 0;
+  const atEnd = currentIdx >= total - 1;
+  $progressBtn.textContent = (currentIdx + 1) + ' / ' + total;
+  $progressBtn.setAttribute('aria-label', 'Panel ' + (currentIdx + 1) + ' of ' + total + '. Open panel list');
+  $prevBtn.disabled = atStart;
+  $nextBtn.disabled = atEnd;
+  $prevBtn.setAttribute('aria-label', atStart ? 'Previous panel' :
+    'Previous panel: ' + manifest.panels[currentIdx - 1].title);
+  $nextBtn.setAttribute('aria-label', atEnd ? 'Next panel' :
+    'Next panel: ' + manifest.panels[currentIdx + 1].title);
+}
 
 function renderNav() {
   const panels = manifest.panels;
@@ -1323,19 +1358,36 @@ function renderNav() {
 // ── Load panel data ────────────────────────────────────────────────────────
 async function loadPanel(i) {
   if (panelCache[i]) return panelCache[i];
+  const panelId = manifest.panels[i].id;
+  const panelUrl = '/api/walkthroughs/' + wid + '/panels/' + panelId;
+  const articleUrl = '/api/walkthroughs/' + wid + '/article/' + panelId;
+  let p;
   try {
-    const res = await fetch('/api/walkthroughs/' + wid + '/panels/' + manifest.panels[i].id);
+    // Fetch the panel JSON and its long-form article together; the article is
+    // rendered inline in the panel's scrolling text, so there is no Read more
+    // click between the viewer and the story.
+    const results = await Promise.all([
+      fetch(panelUrl),
+      fetch(articleUrl).catch(function() { return null; })
+    ]);
+    const res = results[0], ares = results[1];
     if (!res.ok) throw new Error('HTTP ' + res.status);
-    panelCache[i] = await res.json();
+    p = await res.json();
+    if (ares && ares.ok) {
+      const text = await ares.text();
+      p._article = text;
+      articleCache[i] = text;
+    }
   } catch(e) {
-    panelCache[i] = manifest.panels[i];
+    p = Object.assign({}, manifest.panels[i]);
   }
-  return panelCache[i];
+  panelCache[i] = p;
+  return p;
 }
 
 // ── Service worker & offline ───────────────────────────────────────────────
 // Matches CACHE_NAME in sw.js — must be kept in sync when bumping the SW version.
-const CACHE_NAME = 'walkthrough-v3';
+const CACHE_NAME = 'walkthrough-v4';
 let offlineState = 'idle'; // idle | saving | saved
 
 function setOfflineState(state) {
@@ -1458,13 +1510,29 @@ function loadImgWithRetry(src, alt, wrap) {
 }
 
 // ── Build panel DOM ────────────────────────────────────────────────────────
+function addPanelSwipe(el, onPrev, onNext) {
+  let tx = 0, ty = 0, tracking = false;
+  el.addEventListener('touchstart', function(e) {
+    if (e.touches.length !== 1) { tracking = false; return; }
+    tx = e.touches[0].clientX; ty = e.touches[0].clientY; tracking = true;
+  }, { passive: true });
+  el.addEventListener('touchend', function(e) {
+    if (!tracking) return;
+    tracking = false;
+    const dx = e.changedTouches[0].clientX - tx;
+    const dy = e.changedTouches[0].clientY - ty;
+    if (Math.abs(dx) > 56 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      if (dx < 0) onNext(); else onPrev();
+    }
+  }, { passive: true });
+}
+
 function buildPanel(i, data) {
   const ph = mkPlaceholder(i, data.title);
-  const total = manifest.panels.length;
   const panelId = manifest.panels[i].id;
-  const num = String(i + 1).padStart(2, '0');
   const sectionLbl = sectionByPanelId[panelId] || '';
-  const sentences = splitSentences(data.body || '');
+  const bodyText = (data.body || '').trim();
+  const sentences = splitSentences(bodyText);
 
   // Build a unified slides list. The optional inline video (one-per-panel)
   // sits as the first slide; images follow. The carousel scaffolding only
@@ -1519,20 +1587,26 @@ function buildPanel(i, data) {
     imgContent = '<div class="panel-img-wrap">' + phHtml + '</div>';
   }
 
+  // The long-form article is shown inline in the scrolling panel text. Strip
+  // its leading H1 (the panel title already carries it) so the title appears
+  // once, then render the rest of the prose straight beneath the body lead.
+  let articleHtml = '';
+  if (data._article) {
+    const articleMd = data._article.replace(/^\s*#\s+[^\n]*\r?\n+/, '').trim();
+    if (articleMd) articleHtml = '<div class="panel-article">' + renderMd(articleMd) + '</div>';
+  }
+
   el.innerHTML =
     '<div class="panel-img-section" style="background:' + ph.bg + '">' +
       imgContent +
-      (sectionLbl ? '<div class="panel-section-lbl">' + esc(sectionLbl) + '</div>' : '') +
-      '<div class="panel-meta">Panel ' + num + ' of ' + total + '</div>' +
-      '<button class="btn-nav btn-prev"' + (i === 0 ? ' disabled' : '') + '>←</button>' +
-      '<button class="btn-nav btn-next"' + (i === total - 1 ? ' disabled' : '') + '>→</button>' +
     '</div>' +
     '<div class="panel-text-section">' +
+      (sectionLbl ? '<div class="panel-eyebrow">' + esc(sectionLbl) + '</div>' : '') +
       '<h1 class="panel-title">' + esc(data.title) + '</h1>' +
-      '<div class="panel-subtitle">' + esc(data.subtitle || '') + '</div>' +
-      '<div class="panel-text">' + sentenceHtml + '</div>' +
-    '</div>' +
-    '<button class="btn-readmore">Read more</button>';
+      (data.subtitle ? '<div class="panel-subtitle">' + esc(data.subtitle) + '</div>' : '') +
+      (bodyText ? '<div class="panel-text">' + sentenceHtml + '</div>' : '') +
+      articleHtml +
+    '</div>';
 
   // Image slides: load via retry/backoff. Video slides load themselves.
   if (isCarousel) {
@@ -1569,9 +1643,13 @@ function buildPanel(i, data) {
     });
   });
 
-  el.querySelector('.btn-readmore').addEventListener('click', function() { openArticle(i, data.title); });
-  el.querySelector('.btn-prev').addEventListener('click', function() { goToPanel(currentIdx - 1); });
-  el.querySelector('.btn-next').addEventListener('click', function() { goToPanel(currentIdx + 1); });
+  // Swipe between panels: always on the text area, and on the image when it
+  // is a single slide (a multi-image carousel keeps its own horizontal swipe
+  // for changing pictures). The bottom dock is the always-available control.
+  const goPrev = function() { goToPanel(currentIdx - 1); };
+  const goNext = function() { goToPanel(currentIdx + 1); };
+  addPanelSwipe(el.querySelector('.panel-text-section'), goPrev, goNext);
+  if (!isCarousel) addPanelSwipe(el.querySelector('.panel-img-section'), goPrev, goNext);
 
   return el;
 }
@@ -1657,21 +1735,35 @@ function stopNarration() {
   narEl.ontimeupdate = null;
   narEl.onended = null;
   narEl.onloadedmetadata = null;
+  narEl.onerror = null;
   if (narTimeTimer) { clearInterval(narTimeTimer); narTimeTimer = null; }
   if (castContinueTimer) { clearTimeout(castContinueTimer); castContinueTimer = null; }
   cancelPendingContinue();
   $narFill.style.transition = 'none';
   $narFill.style.width = '0%';
   $narLabel.textContent = '';
+  narTitle = '';
   hideContinue();
   narPaused = false;
+  $bottomBar.classList.remove('has-nar');
   $narPauseBtn.textContent = '⏸';
   $narPauseBtn.style.display = 'none';
   $narRestartBtn.style.display = 'none';
 }
 
+function setNarUi(playing, blockedHint) {
+  $bottomBar.classList.add('has-nar');
+  $narPauseBtn.textContent = playing ? '⏸' : '▶';
+  $narPauseBtn.setAttribute('aria-label', playing ? 'Pause narration' : 'Play narration');
+  $narPauseBtn.style.display = '';
+  $narRestartBtn.style.display = '';
+  $narLabel.textContent = (narTitle || 'Narration') + (blockedHint ? ' — tap ▶ to listen' : '');
+}
+
 function showContinue() {
-  $continuBtn.classList.add('visible');
+  // Narration finished / panel ready: gently highlight Next rather than
+  // placing a second, differently-sized Continue button over the reader.
+  if ($nextBtn) $nextBtn.classList.add('ready');
 }
 function showContinueSoon(ms) {
   if (continueTimer) clearTimeout(continueTimer);
@@ -1681,7 +1773,7 @@ function cancelPendingContinue() {
   if (continueTimer) { clearTimeout(continueTimer); continueTimer = null; }
 }
 function hideContinue() {
-  $continuBtn.classList.remove('visible');
+  if ($nextBtn) $nextBtn.classList.remove('ready');
 }
 
 function revealSentences(panelView, fraction) {
@@ -1707,6 +1799,10 @@ function revealSentences(panelView, fraction) {
   }
 }
 
+function showSentencesNow(panelView) {
+  panelView.querySelectorAll('.sentence').forEach(function(s) { s.classList.add('visible'); });
+}
+
 function startTextStagger(panelView) {
   const sents = panelView.querySelectorAll('.sentence');
   sents.forEach(function(s, i) {
@@ -1723,33 +1819,33 @@ function startTextStagger(panelView) {
 
 function playNarration(panelView, i, data, startPaused) {
   stopNarration();
-  $narLabel.textContent = data.title || '';
+  narTitle = data.title || 'Narration';
 
   // When a cast session is active, TV is the audio source — don't play locally.
   if (castSession) {
     if (data.narration) {
       narPaused = false;
-      $narPauseBtn.textContent = '⏸';
-      $narPauseBtn.style.display = '';
-      $narRestartBtn.style.display = '';
+      setNarUi(true);
     } else {
       // No narration → image held on TV; show Continue promptly
+      showSentencesNow(panelView);
       showContinueSoon(800);
     }
-    startTextStagger(panelView);
+    if (data.narration) startTextStagger(panelView);
     return;
   }
 
   if (!data.narration) {
-    startTextStagger(panelView);
+    // No narration to sync against: show the lead prose straight away instead
+    // of leaving a blank block above the article for a couple of seconds.
+    showSentencesNow(panelView);
     return;
   }
 
+  $bottomBar.classList.add('has-nar');
   narEl.src = '/api/walkthroughs/' + wid + '/asset/' + manifest.panels[i].id + '/' + data.narration;
   narPaused = !!startPaused;
-  $narPauseBtn.textContent = startPaused ? '▶' : '⏸';
-  $narPauseBtn.style.display = '';
-  $narRestartBtn.style.display = '';
+  setNarUi(!startPaused);
 
   function syncProgress() {
     if (!narEl.duration) return;
@@ -1766,6 +1862,10 @@ function playNarration(panelView, i, data, startPaused) {
     showContinueSoon(600);
   };
 
+  narEl.onerror = function() {
+    $narLabel.textContent = (narTitle || 'Narration') + ' — narration unavailable';
+  };
+
   narEl.ontimeupdate = syncProgress;
 
   // Returning from a cast session: load the audio but stay paused at the start,
@@ -1776,27 +1876,36 @@ function playNarration(panelView, i, data, startPaused) {
     return;
   }
 
-  // If duration known from panel data, show sentences immediately at t=0
-  if (data.narration_duration) {
-    narEl.onloadedmetadata = null;
-    narEl.play().catch(function() {
-      // Autoplay blocked: fall back to stagger
-      narEl.ontimeupdate = null;
+  // Chrome blocks audible autoplay until the page has had a user gesture. On a
+  // walkthrough with no cover screen (the museum), panel 1's narration is
+  // therefore refused on first load. Do not swallow that: show a real ▶ and a
+  // hint, so tap-to-listen is obvious and one tap starts it.
+  function attemptPlay() {
+    narEl.play().then(function() {
+      narPaused = false;
+      setNarUi(true);
+    }).catch(function() {
+      narPaused = true;
+      setNarUi(false, true);
       startTextStagger(panelView);
     });
+  }
+
+  // If duration known from panel data, start straight away.
+  if (data.narration_duration) {
+    narEl.onloadedmetadata = null;
+    attemptPlay();
   } else {
-    narEl.onloadedmetadata = function() {
-      narEl.play().catch(function() {
-        narEl.ontimeupdate = null;
-        startTextStagger(panelView);
-      });
-    };
+    narEl.onloadedmetadata = function() { attemptPlay(); };
   }
 }
 
 // ── Navigate ───────────────────────────────────────────────────────────────
 async function goToPanel(i) {
-  if (!manifest || i < 0 || i >= manifest.panels.length || navigating) return;
+  if (!manifest || i < 0 || i >= manifest.panels.length) return;
+  // A rapid second tap during the short settle transition is queued, never
+  // silently lost (the old `navigating` guard swallowed it).
+  if (navigating) { pendingNav = i; return; }
   navigating = true;
   hideContinue();
 
@@ -1821,18 +1930,24 @@ async function goToPanel(i) {
   panelView.classList.remove('from-right', 'from-left');
   panelView.classList.add('settling');
 
+  currentIdx = i;
+  savePosition(i);
+  renderNav();
+  updateNavControls();
+  playNarration(panelView, i, data);
+  if (castSession) castPanel(i, data); // drive TV when casting — phone leads, always
+
   // After the settling transition, mark active for ongoing state
   setTimeout(function() {
     panelView.classList.remove('settling');
     panelView.classList.add('active');
     navigating = false;
-  }, 700);
-
-  currentIdx = i;
-  savePosition(i);
-  renderNav();
-  playNarration(panelView, i, data);
-  if (castSession) castPanel(i, data); // drive TV when casting — phone leads, always
+    if (pendingNav !== null) {
+      const next = pendingNav;
+      pendingNav = null;
+      if (next !== currentIdx) goToPanel(next);
+    }
+  }, 560);
 
   // Prefetch neighbours
   if (i + 1 < manifest.panels.length) loadPanel(i + 1).catch(function(){});
@@ -1849,12 +1964,14 @@ function getSavedPosition() {
   try { return parseInt(localStorage.getItem('wt-pos-' + wid) || '0', 10) || 0; } catch(e) { return 0; }
 }
 
-// ── Continue button ────────────────────────────────────────────────────────
-$continuBtn.addEventListener('click', function() {
+// ── Bottom-dock navigation ──────────────────────────────────────────────────
+$prevBtn.addEventListener('click', function() {
   hideContinue();
-  if (currentIdx + 1 < manifest.panels.length) {
-    goToPanel(currentIdx + 1);
-  }
+  goToPanel(currentIdx - 1);
+});
+$nextBtn.addEventListener('click', function() {
+  hideContinue();
+  goToPanel(currentIdx + 1);
 });
 
 // ── Article drawer ─────────────────────────────────────────────────────────
@@ -1915,17 +2032,28 @@ function setupMusic() {
 
 // ── Keyboard ───────────────────────────────────────────────────────────────
 document.addEventListener('keydown', function(e) {
+  const tag = (e.target && e.target.tagName) || '';
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
   if ($drawer.classList.contains('open')) { if (e.key === 'Escape') dismissDrawer(); return; }
   if ($sidebar.classList.contains('open')) { if (e.key === 'Escape') dismissSidebar(); return; }
+  // Space on a focused button/link should act on that control, not advance twice.
+  if (e.key === ' ' && (tag === 'BUTTON' || tag === 'A')) return;
   if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' ') {
     e.preventDefault();
     hideContinue();
     goToPanel(currentIdx + 1);
-  }
-  if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+  } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
     e.preventDefault();
     hideContinue();
     goToPanel(currentIdx - 1);
+  } else if (e.key === 'Home') {
+    e.preventDefault();
+    hideContinue();
+    goToPanel(0);
+  } else if (e.key === 'End') {
+    e.preventDefault();
+    hideContinue();
+    goToPanel(manifest ? manifest.panels.length - 1 : 0);
   }
   if (e.key === 'Escape') dismissSidebar();
   if (e.key === 'm' || e.key === 'M') $musicBtn.click();
@@ -1938,18 +2066,23 @@ $narPauseBtn.addEventListener('click', function() {
     // isPaused flips after playOrPause; read it after a tick
     setTimeout(function() {
       narPaused = castPlayer.isPaused;
-      $narPauseBtn.textContent = narPaused ? '▶' : '⏸';
+      setNarUi(!narPaused);
     }, 80);
     return;
   }
   if (narEl.paused) {
-    narEl.play().catch(function(){});
-    narPaused = false;
-    $narPauseBtn.textContent = '⏸';
+    if (!narEl.src) return;
+    narEl.play().then(function() {
+      narPaused = false;
+      setNarUi(true);
+    }).catch(function() {
+      narPaused = true;
+      setNarUi(false, true);
+    });
   } else {
     narEl.pause();
     narPaused = true;
-    $narPauseBtn.textContent = '▶';
+    setNarUi(false);
   }
 });
 
@@ -1965,7 +2098,7 @@ $narRestartBtn.addEventListener('click', function() {
     castPlayer.currentTime = 0;
     castCtrl.seek();
     narPaused = false;
-    $narPauseBtn.textContent = '⏸';
+    setNarUi(true);
     hideContinue();
     resetSentences();
     return;
@@ -1974,9 +2107,13 @@ $narRestartBtn.addEventListener('click', function() {
   resetSentences();
   narEl.currentTime = 0;
   narPaused = false;
-  $narPauseBtn.textContent = '⏸';
-  narEl.play().catch(function(){});
   hideContinue();
+  narEl.play().then(function() {
+    setNarUi(true);
+  }).catch(function() {
+    narPaused = true;
+    setNarUi(false, true);
+  });
 });
 
 // ── Menu (root URL) ────────────────────────────────────────────────────────
@@ -2195,9 +2332,9 @@ function initCastApi() {
             } else if (st === chrome.cast.media.PlayerState.IDLE) {
               if (castHolding) {
                 // DMR drops a still image after its short photo-display interval;
-                // re-assert it so the panel picture stays up until the viewer
-                // advances or disconnects.
-                if (currentIdx >= 0) castHoldImage(currentIdx, panelCache[currentIdx]);
+                // re-assert the image currently on the TV so the panel picture
+                // stays up until the viewer advances or disconnects.
+                if (currentIdx >= 0) castHoldImage(currentIdx, panelCache[currentIdx], castCurrentStill);
               } else if (castMediaHad) {
                 // Narration clip ended. The baked cast.mp4 already holds the
                 // panel picture for the rest of its length, so swapping in a
@@ -2325,6 +2462,11 @@ function castLoadQueue(startIdx) {
   if (!(manifest.cast_baked || (panelCache[startIdx] && panelCache[startIdx].narration))) {
     return false;
   }
+  // Queueing covers every panel, including silent slideshows with all of a
+  // panel's images baked in. Never carry a fallback slideshow into queue mode.
+  if (castSlideshowTimer) { clearTimeout(castSlideshowTimer); castSlideshowTimer = null; }
+  castCurrentStill = null;
+  castHolding = false;
   var sessionObj;
   try { sessionObj = castSession.getSessionObj(); } catch (e) { return false; }
   if (!sessionObj || typeof sessionObj.queueLoad !== 'function') return false;
@@ -2380,53 +2522,20 @@ function castJumpTo(i) {
   return true;
 }
 
-function castPanel(i, data) {
+// Send one media item to the receiver with backoff retries. The receiver can
+// answer before it is awake (HDMI-CEC), so a first failure is not fatal.
+function castLoadMedia(mediaUrl, contentType, title, subtitle, baked) {
   if (!castSession) return;
-  // Queue first — a jump is preloaded and seamless where a fresh loadMedia is not.
-  if (castJumpTo(i)) return;
-  var panelId = manifest.panels[i].id;
-
-  // Cast the pre-baked cast.mp4 when the panel has narration OR the walkthrough
-  // has been baked into per-panel slideshow clips (manifest.cast_baked). A baked
-  // clip holds each photo for a fixed interval with no receiver photo-drop, so it
-  // neither flickers nor auto-advances — it sits until the viewer advances.
-  // Otherwise fall back to casting the primary image as a single still.
-  var baked = data.narration || (manifest && manifest.cast_baked);
-  var mediaUrl, contentType;
-  if (baked) {
-    mediaUrl    = '/api/walkthroughs/' + wid + '/asset/' + panelId + '/cast.mp4';
-    contentType = 'video/mp4';
-  } else {
-    var imgFile = (data.images && data.images.length > 0) ? data.images[0] : data.image;
-    if (!imgFile) return;
-    mediaUrl    = '/api/walkthroughs/' + wid + '/asset/' + panelId + '/' + imgFile;
-    contentType = imgFile.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
-  }
-
-  // Cast receiver needs an absolute URL reachable from the internet
+  // Cast receiver needs an absolute URL reachable from the internet.
   var absUrl = new URL(mediaUrl, window.location.origin).href;
   var mi     = new chrome.cast.media.MediaInfo(absUrl, contentType);
   var meta   = new chrome.cast.media.GenericMediaMetadata();
-  meta.title    = data.title    || '';
-  meta.subtitle = data.subtitle || '';
+  meta.title    = title    || '';
+  meta.subtitle = subtitle || '';
   mi.metadata   = meta;
-
   var req      = new chrome.cast.media.LoadRequest(mi);
   req.autoplay = true;
-  castMediaHad = false;
-  castHolding  = false;
 
-  // Only a narration clip shows the Continue prompt on a timer; a silent baked
-  // slideshow has no narration end, so the viewer advances manually.
-  if (castContinueTimer) { clearTimeout(castContinueTimer); castContinueTimer = null; }
-  if (data.narration) {
-    var contMs = (Number(data.narration_duration) || 30) * 1000 + 800;
-    castContinueTimer = setTimeout(showContinue, contMs);
-  }
-
-  // A TV waking from off (HDMI-CEC) boots its receiver app a few seconds after
-  // the session connects, so the first loadMedia can land before it's ready and
-  // fail silently. Retry with backoff against the session that's still current.
   var attempts = 0;
   (function attempt() {
     if (!castSession) return; // session ended while waiting
@@ -2436,9 +2545,6 @@ function castPanel(i, data) {
       if (attempts <= 4 && castSession) {
         setTimeout(attempt, attempts * 1500);
       } else {
-        // This used to be a bare console.warn. A panel with no baked cast.mp4
-        // then looked exactly like a TV that was switched off — which is how a
-        // whole live test got wasted (2026-09-15). Say it on screen.
         console.warn('Cast loadMedia failed after retries:', err);
         setCastStatus('error', castLoadErrorText(err, baked));
       }
@@ -2446,29 +2552,87 @@ function castPanel(i, data) {
   })();
 }
 
+function castPanel(i, data) {
+  if (!castSession) return;
+  // Clear anything the previous panel left running before choosing a path.
+  if (castSlideshowTimer) { clearTimeout(castSlideshowTimer); castSlideshowTimer = null; }
+  if (castContinueTimer) { clearTimeout(castContinueTimer); castContinueTimer = null; }
+  castCurrentStill = null;
+
+  // A narration clip (baked into a 600s hold video or queued) finishes its
+  // audio near the start; cue Next on the phone when the spoken part ends.
+  if (data.narration) {
+    var contMs = (Number(data.narration_duration) || 30) * 1000 + 800;
+    castContinueTimer = setTimeout(showContinue, contMs);
+  }
+
+  // Queue first — a jump is preloaded and seamless where a fresh loadMedia is not.
+  if (castJumpTo(i)) return;
+  var panelId = manifest.panels[i].id;
+
+  // Cast the pre-baked cast.mp4 when the panel has narration OR the walkthrough
+  // has been baked into per-panel slideshow clips (manifest.cast_baked). A baked
+  // clip holds each photo for a fixed interval with no receiver photo-drop, so it
+  // neither flickers nor auto-advances — it sits until the viewer advances.
+  // Otherwise fall back to the panel's pictures as receiver stills.
+  var baked = data.narration || (manifest && manifest.cast_baked);
+  castMediaHad = false;
+  castHolding  = false;
+
+  if (baked) {
+    castLoadMedia('/api/walkthroughs/' + wid + '/asset/' + panelId + '/cast.mp4',
+                  'video/mp4', data.title, data.subtitle, true);
+    return;
+  }
+
+  // Fallback: no baked clip. Show every image in the panel, not just the first.
+  // The DMR shows one still at a time, so rotate through all of them every 5s
+  // (matching the web carousel and the baked slideshow), and hold the current
+  // one via IDLE -> castHoldImage if the receiver drops it early.
+  var imgs = (data.images && data.images.length > 0)
+    ? data.images.slice()
+    : (data.image ? [data.image] : []);
+  if (!imgs.length) {
+    setCastStatus('error', 'This panel has no picture to send to ' + castDeviceName() + '.');
+    return;
+  }
+  var imgIdx = 0;
+  function sendStill() {
+    if (!castSession) return;
+    var imgFile = imgs[imgIdx];
+    castCurrentStill = imgFile;
+    // Stills are "held" media: an IDLE state means the receiver dropped the
+    // photo display, so re-assert the current image rather than treating it as
+    // a clip ending.
+    castHolding = true;
+    castMediaHad = false;
+    var ct = imgFile.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
+    castLoadMedia('/api/walkthroughs/' + wid + '/asset/' + panelId + '/' + imgFile,
+                  ct, data.title, data.subtitle, false);
+    imgIdx = (imgIdx + 1) % imgs.length;
+    if (imgs.length > 1) {
+      if (castSlideshowTimer) clearTimeout(castSlideshowTimer);
+      castSlideshowTimer = setTimeout(sendStill, 5000);
+    }
+  }
+  sendStill();
+}
+
 // After a narration clip ends the DMR reverts to the Chromecast idle splash,
-// losing the panel picture. Re-load the panel's still image so the TV keeps
+// losing the panel picture. Re-load the current still image so the TV keeps
 // showing it while the viewer decides to advance. The DMR only displays a still
 // for a short interval, so the player-state handler re-asserts it on IDLE while
 // castHolding is set — keeping the picture up until advance or disconnect.
-function castHoldImage(i, data) {
+function castHoldImage(i, data, imgFile) {
   if (!castSession || !data) return;
-  var imgFile = (data.images && data.images.length > 0) ? data.images[0] : data.image;
+  if (!imgFile) imgFile = (data.images && data.images.length > 0) ? data.images[0] : data.image;
   if (!imgFile) return;
   castHolding = true;
+  castCurrentStill = imgFile;
   var panelId = manifest.panels[i].id;
-  var mediaUrl = '/api/walkthroughs/' + wid + '/asset/' + panelId + '/' + imgFile;
   var contentType = imgFile.toLowerCase().endsWith('.png') ? 'image/png' : 'image/jpeg';
-  var absUrl = new URL(mediaUrl, window.location.origin).href;
-  var mi = new chrome.cast.media.MediaInfo(absUrl, contentType);
-  var meta = new chrome.cast.media.GenericMediaMetadata();
-  meta.title = data.title || ''; meta.subtitle = data.subtitle || '';
-  mi.metadata = meta;
-  var req = new chrome.cast.media.LoadRequest(mi);
-  req.autoplay = true;
-  castSession.loadMedia(req).catch(function(err) {
-    console.warn('Cast hold-image failed:', err);
-  });
+  castLoadMedia('/api/walkthroughs/' + wid + '/asset/' + panelId + '/' + imgFile,
+                contentType, data.title, data.subtitle, false);
 }
 
 function onCastConnected() {
@@ -2480,10 +2644,8 @@ function onCastConnected() {
     if (data) {
       // Re-show controls so phone can drive the cast player
       if (data.narration) {
-        $narLabel.textContent = data.title || '';
-        $narPauseBtn.textContent = '⏸';
-        $narPauseBtn.style.display = '';
-        $narRestartBtn.style.display = '';
+        narTitle = data.title || 'Narration';
+        setNarUi(true);
       }
       // Try the queue first; castLoadQueue falls back to a single load itself if
       // the receiver will not take one.
@@ -2496,6 +2658,8 @@ function onCastDisconnected() {
   updateCastBtn();
   hideCastStatus();
   castHolding = false;
+  castCurrentStill = null;
+  if (castSlideshowTimer) { clearTimeout(castSlideshowTimer); castSlideshowTimer = null; }
 
   // Anything still queued from the cast session — a deferred Continue, the
   // narration-end timer — must not survive the teardown. Graham disconnected and

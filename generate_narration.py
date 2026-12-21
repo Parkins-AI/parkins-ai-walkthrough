@@ -32,10 +32,24 @@ API_KEY = subprocess.check_output(
 ).strip()
 
 DEMO_ROOT = Path(__file__).parent / "demo"
+CONTENT_ROOT = Path(__file__).parent / "content"
 OUT_DIR = Path("/tmp/walkthrough-narration")
 R2_BUCKET = "parkins-ai-walkthroughs"
 
 ELEVENLABS_URL = f"https://api.elevenlabs.io/v1/text-to-speech/{VOICE_ID}"
+
+
+def walkthrough_root(wid: str) -> Path:
+    """Where a walkthrough's authoring tree lives.
+
+    Older demo walkthroughs live under demo/; the live trip walkthroughs
+    (Shantung and the rest of content/) live under content/. Look in both so
+    narration generation works for a current walkthrough as well as a demo.
+    """
+    for root in (CONTENT_ROOT, DEMO_ROOT):
+        if (root / wid).is_dir():
+            return root / wid
+    raise SystemExit(f"No authoring tree for '{wid}' under content/ or demo/.")
 
 
 def synthesise(text: str, out_path: Path) -> None:
@@ -111,7 +125,7 @@ def r2_upload(local: Path, r2_key: str) -> None:
 
 
 def process_panel(walkthrough_id: str, panel_id: str) -> None:
-    panel_dir = DEMO_ROOT / walkthrough_id / "panels" / panel_id
+    panel_dir = walkthrough_root(walkthrough_id) / "panels" / panel_id
     panel_json_path = panel_dir / "panel.json"
 
     with open(panel_json_path) as f:
@@ -154,7 +168,7 @@ def main():
     args = parser.parse_args()
 
     wid = args.walkthrough
-    manifest_path = DEMO_ROOT / wid / "manifest.json"
+    manifest_path = walkthrough_root(wid) / "manifest.json"
     with open(manifest_path) as f:
         manifest = json.load(f)
 
