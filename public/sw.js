@@ -1,7 +1,7 @@
 'use strict';
 
 // Bump CACHE_NAME when deploying breaking SPA changes — activate will delete old caches.
-const CACHE_NAME = 'walkthrough-v5';
+const CACHE_NAME = 'walkthrough-v6';
 
 // ── Install: cache the SPA shell ───────────────────────────────────────────
 self.addEventListener('install', event => {

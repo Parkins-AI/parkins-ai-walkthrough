@@ -322,6 +322,8 @@ html, body {
   transition: border-color 0.2s, color 0.2s;
 }
 .dock-count:hover { border-color: var(--accent); color: var(--text); }
+#auto-btn { min-width: 58px; padding: 0 8px; font-size: 0.68rem; }
+#auto-btn.on { border-color: rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.55); color: var(--accent); }
 @keyframes pulse-glow {
   0%, 100% { box-shadow: 0 0 12px rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.15), 0 0 0 0 rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.25); }
   50%       { box-shadow: 0 0 12px rgba(var(--accent-r),var(--accent-g),var(--accent-b),0.15), 0 0 0 8px rgba(var(--accent-r),var(--accent-g),var(--accent-b),0); }
@@ -741,6 +743,24 @@ html, body {
   cursor: pointer; pointer-events: all;
 }
 .carousel-dot.active { background: var(--accent); transform: scale(1.3); }
+/* Desktop gallery override — kept AFTER the base carousel rules because a
+   rule of equal specificity earlier in the sheet loses to these. On a wide
+   screen every slide is shown side by side, uncropped; no rotation, no dots. */
+@media (min-width: 900px) {
+  .carousel-track {
+    display: flex; flex-direction: row;
+    align-items: center; justify-content: center;
+    gap: 10px; padding: 0 10px;
+  }
+  .carousel-track .panel-img-wrap {
+    position: relative; inset: auto;
+    flex: 1 1 0; min-width: 0; height: 100%;
+    opacity: 1; z-index: 0;
+    transition: none;
+  }
+  .carousel-track .panel-img-wrap.cur { opacity: 1; z-index: 0; }
+  .carousel-dots { display: none; }
+}
 
 /* ── Inline panel video (one-per-panel feature) ──────────────────────────── */
 .panel-video {
@@ -958,6 +978,7 @@ html, body {
   <div id="nav-dock">
     <button id="prev-btn" class="dock-btn" aria-label="Previous panel">← Back</button>
     <button id="progress-btn" class="dock-count" aria-label="Open panel list">– / –</button>
+    <button id="auto-btn" class="dock-count" aria-label="Auto-advance on" aria-pressed="true" style="display:none">Auto</button>
     <button id="next-btn" class="dock-btn primary" aria-label="Next panel">Next →</button>
   </div>
 </div>
@@ -1232,6 +1253,10 @@ let castContinueTimer = null, castSlideshowTimer = null, castCurrentStill = null
 // orphaned one firing after disconnect is what makes the phone look like it
 // "reset" on its own.
 let continueTimer = null;
+// Show mode: the pictures move with the narration and the viewer advances by
+// itself after the voice ends (with a short pause for the music to swell).
+let autoDesired = true, autoTimer = null, narEnded = false;
+const AUTO_GAP_MS = 2600; // breath between the last word and the next panel
 const panelCache = {}, articleCache = {};
 
 // ── DOM ────────────────────────────────────────────────────────────────────
@@ -1246,6 +1271,7 @@ const $bottomBar  = document.getElementById('bottom-bar');
 const $prevBtn    = document.getElementById('prev-btn');
 const $nextBtn    = document.getElementById('next-btn');
 const $progressBtn = document.getElementById('progress-btn');
+const $autoBtn    = document.getElementById('auto-btn');
 const $drawer     = document.getElementById('drawer');
 const $dTitle     = document.getElementById('drawer-title');
 const $dArt       = document.getElementById('drawer-article');
@@ -1390,7 +1416,7 @@ async function loadPanel(i) {
 
 // ── Service worker & offline ───────────────────────────────────────────────
 // Matches CACHE_NAME in sw.js — must be kept in sync when bumping the SW version.
-const CACHE_NAME = 'walkthrough-v4';
+const CACHE_NAME = 'walkthrough-v6';
 let offlineState = 'idle'; // idle | saving | saved
 
 function setOfflineState(state) {
@@ -1623,7 +1649,7 @@ function buildPanel(i, data) {
         );
       }
     });
-    initCarousel(el, slides);
+    initCarousel(el, slides, data);
   } else if (slides.length === 1 && slides[0].kind === 'image') {
     loadImgWithRetry(
       '/api/walkthroughs/' + wid + '/asset/' + panelId + '/' + slides[0].file,
@@ -1658,12 +1684,43 @@ function buildPanel(i, data) {
 }
 
 // ── Carousel ───────────────────────────────────────────────────────────────
-function initCarousel(panelEl, slides) {
+// Pictures are paced to the story, not to a fixed drumbeat. When a panel has
+// `image_cues` (seconds in the narration timeline, one per image — Shantung's
+// are resolved from the narration alignment by build_image_cues.py) or a
+// narration_duration, the current picture follows the narration clock and the
+// last picture stays up to the end. Only a silent panel falls back to a calm
+// fixed dwell. A manual tap/swipe/dot choice takes over for that panel.
+function initCarousel(panelEl, slides, data) {
   let ci = 0;
   const count = slides.length;
   const wraps = panelEl.querySelectorAll('.carousel-track .panel-img-wrap');
   const dots  = panelEl.querySelectorAll('.carousel-dot');
-  let autoTimer = null;
+  const sideBySide = window.matchMedia('(min-width: 900px)');
+  const NOMINAL_DWELL_MS = 9000;
+  let idleTimer = null;
+  let manual = false;
+  let narrationActive = false;
+  let cueDriven = false;
+  let cues = [];
+
+  if (data && Array.isArray(data.image_cues) && data.image_cues.length === count) {
+    const parsed = data.image_cues.map(Number);
+    if (parsed.every(function(x) { return isFinite(x) && x >= 0; })) {
+      cues = parsed;
+      cueDriven = true;
+    }
+  } else if (data && Number(data.narration_duration) > 0) {
+    const dur = Number(data.narration_duration);
+    cues = [];
+    for (let k = 0; k < count; k++) cues.push(dur * k / count);
+    cueDriven = true;
+  }
+  if (cueDriven) {
+    cues[0] = 0;
+    for (let k = 1; k < cues.length; k++) {
+      if (cues[k] < cues[k - 1] + 1.0) cues[k] = cues[k - 1] + 1.0;
+    }
+  }
 
   function goCarousel(idx) {
     ci = ((idx % count) + count) % count;
@@ -1686,30 +1743,69 @@ function initCarousel(panelEl, slides) {
     });
   }
 
-  function stopAuto() {
-    if (autoTimer) { clearInterval(autoTimer); autoTimer = null; }
+  function stopIdle() {
+    if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; }
   }
 
-  // Auto-revolve every 5s while this panel is on screen — but skip the tick
-  // whenever the current slide is a video, so the clip can play out / loop
-  // without being yanked off after 5s. The viewer always swipes or taps a
-  // dot to leave a video slide.
-  // On a wide landscape screen every slide is laid out side by side, so
-  // rotating them would just shuffle the layout under the reader. Only run the
-  // timer when the slides are actually stacked. Matches the CSS breakpoint.
-  const sideBySide = window.matchMedia('(min-width: 900px)');
-  autoTimer = setInterval(function() {
-    if (sideBySide.matches) return;
-    if (!panelEl.classList.contains('active')) return;
-    if (slides[ci] && slides[ci].kind === 'video') return;
-    goCarousel(ci + 1);
-  }, 5000);
+  function scheduleIdle() {
+    stopIdle();
+    if (manual || narrationActive || sideBySide.matches) return;
+    idleTimer = setTimeout(function tick() {
+      idleTimer = null;
+      if (!panelEl.isConnected || manual || narrationActive) return;
+      if (!panelEl.classList.contains('active')) {
+        idleTimer = setTimeout(tick, 1000);
+        return;
+      }
+      if (!(slides[ci] && slides[ci].kind === 'video')) goCarousel(ci + 1);
+      idleTimer = setTimeout(tick, NOMINAL_DWELL_MS);
+    }, NOMINAL_DWELL_MS);
+  }
+
+  // Driven by the narration clock (called from syncProgress / onended).
+  function onTime(t) {
+    if (manual || !cueDriven || sideBySide.matches) return;
+    let idx = 0;
+    for (let k = 0; k < cues.length; k++) {
+      if (t + 0.05 >= cues[k]) idx = k;
+    }
+    if (idx !== ci && slides[idx] && slides[idx].kind !== 'video') goCarousel(idx);
+  }
+
+  panelEl._carousel = {
+    activate: function() {
+      if (!narrationActive && !manual) scheduleIdle();
+    },
+    onNarrationStart: function() {
+      narrationActive = true;
+      stopIdle();
+    },
+    onNarrationFailed: function() {
+      narrationActive = false;
+      scheduleIdle();
+    },
+    onTime: onTime,
+    onNarrationEnd: function() {
+      narrationActive = false;
+      // If the audio ended a hair before the last cue, land on the final
+      // picture anyway and hold it there.
+      if (!manual && cueDriven && !sideBySide.matches && ci !== count - 1) {
+        goCarousel(count - 1);
+      }
+      stopIdle();
+    }
+  };
+
+  function takeManual(idx) {
+    manual = true;
+    stopIdle();
+    goCarousel(idx);
+  }
 
   dots.forEach(function(dot) {
     dot.addEventListener('click', function(e) {
       e.stopPropagation();
-      stopAuto();
-      goCarousel(parseInt(dot.dataset.ci, 10));
+      takeManual(parseInt(dot.dataset.ci, 10));
     });
   });
 
@@ -1724,16 +1820,61 @@ function initCarousel(panelEl, slides) {
     const dx = e.changedTouches[0].clientX - tx;
     const dy = e.changedTouches[0].clientY - ty;
     if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 44) {
-      stopAuto();
-      goCarousel(ci + (dx < 0 ? 1 : -1));
+      takeManual(ci + (dx < 0 ? 1 : -1));
     }
   }, { passive: true });
+}
+
+// ── Show mode: auto-advance ────────────────────────────────────────────────
+function updateAutoBtn() {
+  if (!$autoBtn) return;
+  $autoBtn.classList.toggle('on', autoDesired);
+  $autoBtn.textContent = autoDesired ? 'Auto ✓' : 'Auto';
+  $autoBtn.setAttribute('aria-pressed', autoDesired ? 'true' : 'false');
+  $autoBtn.setAttribute('aria-label', autoDesired ? 'Auto-advance on' : 'Auto-advance off');
+}
+function showAutoIfNeeded() {
+  if (!$autoBtn) return;
+  if ($autoBtn.style.display !== 'none') return;
+  $autoBtn.style.display = '';
+  updateAutoBtn();
+}
+function cancelAutoAdvance() {
+  if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; }
+}
+function showEndLabel() {
+  $narLabel.textContent = 'The end — ↺ to listen again';
+}
+function scheduleAutoAdvance(i) {
+  cancelAutoAdvance();
+  if (!autoDesired || !manifest) return;
+  autoTimer = setTimeout(function() {
+    autoTimer = null;
+    if (!manifest || currentIdx !== i || !autoDesired) return;
+    if (sidebarOpen || drawerOpen) return;
+    if (i + 1 < manifest.panels.length) {
+      goToPanel(i + 1);
+    } else {
+      showEndLabel();
+    }
+  }, AUTO_GAP_MS);
+}
+function scheduleCastContinue(i, delayMs) {
+  if (castContinueTimer) { clearTimeout(castContinueTimer); castContinueTimer = null; }
+  castContinueTimer = setTimeout(function() {
+    castContinueTimer = null;
+    if (!castSession || currentIdx !== i) return;
+    showContinue();
+    if (autoDesired) scheduleAutoAdvance(i);
+  }, delayMs);
 }
 
 // ── Narration & text sync ──────────────────────────────────────────────────
 let narTimeTimer = null;
 
 function stopNarration() {
+  cancelAutoAdvance();
+  narEnded = false;
   narEl.pause();
   narEl.ontimeupdate = null;
   narEl.onended = null;
@@ -1823,6 +1964,7 @@ function startTextStagger(panelView) {
 function playNarration(panelView, i, data, startPaused) {
   stopNarration();
   narTitle = data.title || 'Narration';
+  if (data.narration) showAutoIfNeeded();
 
   // When a cast session is active, TV is the audio source — don't play locally.
   if (castSession) {
@@ -1850,23 +1992,30 @@ function playNarration(panelView, i, data, startPaused) {
   narPaused = !!startPaused;
   setNarUi(!startPaused);
 
+  showAutoIfNeeded();
+
   function syncProgress() {
     if (!narEl.duration) return;
     const pct = narEl.currentTime / narEl.duration;
     $narFill.style.transition = 'width 0.35s linear';
     $narFill.style.width = (pct * 100) + '%';
     revealSentences(panelView, pct);
+    if (panelView._carousel) panelView._carousel.onTime(narEl.currentTime);
   }
 
   narEl.onended = function() {
     $narFill.style.transition = 'width 0.4s ease';
     $narFill.style.width = '100%';
     revealSentences(panelView, 1);
+    if (panelView._carousel) panelView._carousel.onNarrationEnd();
     showContinueSoon(600);
+    narEnded = true;
+    if (autoDesired) scheduleAutoAdvance(i);
   };
 
   narEl.onerror = function() {
     $narLabel.textContent = (narTitle || 'Narration') + ' — narration unavailable';
+    if (panelView._carousel) panelView._carousel.onNarrationFailed();
   };
 
   narEl.ontimeupdate = syncProgress;
@@ -1884,6 +2033,7 @@ function playNarration(panelView, i, data, startPaused) {
   // therefore refused on first load. Do not swallow that: show a real ▶ and a
   // hint, so tap-to-listen is obvious and one tap starts it.
   function attemptPlay() {
+    if (panelView._carousel) panelView._carousel.onNarrationStart();
     narEl.play().then(function() {
       narPaused = false;
       setNarUi(true);
@@ -1891,6 +2041,7 @@ function playNarration(panelView, i, data, startPaused) {
       narPaused = true;
       setNarUi(false, true);
       startTextStagger(panelView);
+      if (panelView._carousel) panelView._carousel.onNarrationFailed();
     });
   }
 
@@ -1912,6 +2063,7 @@ async function goToPanel(i) {
   navigating = true;
   hideContinue();
 
+  cancelAutoAdvance();
   const forward = i > currentIdx;
   const data = await loadPanel(i);
   const panelView = buildPanel(i, data);
@@ -1944,6 +2096,7 @@ async function goToPanel(i) {
   setTimeout(function() {
     panelView.classList.remove('settling');
     panelView.classList.add('active');
+    if (panelView._carousel) panelView._carousel.activate();
     navigating = false;
     if (pendingNav !== null) {
       const next = pendingNav;
@@ -2112,6 +2265,26 @@ document.addEventListener('keydown', function(e) {
 });
 
 // ── Narration controls ─────────────────────────────────────────────────────
+if ($autoBtn) $autoBtn.addEventListener('click', function() {
+  autoDesired = !autoDesired;
+  try { localStorage.setItem('wt-auto-' + wid, autoDesired ? '1' : '0'); } catch(e) {}
+  updateAutoBtn();
+  if (!autoDesired) {
+    cancelAutoAdvance();
+    return;
+  }
+  if (castSession) {
+    const d = panelCache[currentIdx];
+    if (d && d.narration && !(castPlayer && castPlayer.isPaused)) {
+      const total = Number(d.cast_duration || d.narration_duration) || 30;
+      const played = (castPlayer && castPlayer.currentTime) || 0;
+      scheduleCastContinue(currentIdx, Math.max(500, (total - played) * 1000 + 800));
+    }
+  } else if (narEnded && narEl.ended && manifest && currentIdx + 1 < manifest.panels.length) {
+    scheduleAutoAdvance(currentIdx);
+  }
+});
+
 $narPauseBtn.addEventListener('click', function() {
   if (castCtrl && castPlayer) {
     castCtrl.playOrPause();
@@ -2119,27 +2292,44 @@ $narPauseBtn.addEventListener('click', function() {
     setTimeout(function() {
       narPaused = castPlayer.isPaused;
       setNarUi(!narPaused);
+      if (narPaused) {
+        cancelAutoAdvance();
+        if (castContinueTimer) { clearTimeout(castContinueTimer); castContinueTimer = null; }
+      } else if (autoDesired) {
+        const d = panelCache[currentIdx];
+        if (d && d.narration) {
+          const total = Number(d.cast_duration || d.narration_duration) || 30;
+          const played = (castPlayer && castPlayer.currentTime) || 0;
+          scheduleCastContinue(currentIdx, Math.max(500, (total - played) * 1000 + 800));
+        }
+      }
     }, 80);
     return;
   }
   if (narEl.paused) {
     if (!narEl.src) return;
+    const pv = $stage.querySelector('.panel-view.active, .panel-view.settling');
+    if (pv && pv._carousel) pv._carousel.onNarrationStart();
     narEl.play().then(function() {
       narPaused = false;
       setNarUi(true);
     }).catch(function() {
       narPaused = true;
       setNarUi(false, true);
+      if (pv && pv._carousel) pv._carousel.onNarrationFailed();
     });
   } else {
     narEl.pause();
     narPaused = true;
+    cancelAutoAdvance();
     setNarUi(false);
   }
 });
 
 $narRestartBtn.addEventListener('click', function() {
   const pv = $stage.querySelector('.panel-view.active, .panel-view.settling');
+  cancelAutoAdvance();
+  narEnded = false;
   function resetSentences() {
     if (!pv) return;
     pv.querySelectorAll('.sentence').forEach(function(s) { s.classList.remove('visible'); });
@@ -2153,6 +2343,11 @@ $narRestartBtn.addEventListener('click', function() {
     setNarUi(true);
     hideContinue();
     resetSentences();
+    var d = panelCache[currentIdx];
+    if (d && d.narration) {
+      var contSec = Number(d.cast_duration || d.narration_duration) || 30;
+      scheduleCastContinue(currentIdx, contSec * 1000 + 800);
+    }
     return;
   }
   if (!narEl.src) return;
@@ -2160,11 +2355,16 @@ $narRestartBtn.addEventListener('click', function() {
   narEl.currentTime = 0;
   narPaused = false;
   hideContinue();
+  if (pv && pv._carousel) {
+    pv._carousel.onNarrationStart();
+    pv._carousel.onTime(0);
+  }
   narEl.play().then(function() {
     setNarUi(true);
   }).catch(function() {
     narPaused = true;
     setNarUi(false, true);
+    if (pv && pv._carousel) pv._carousel.onNarrationFailed();
   });
 });
 
@@ -2272,6 +2472,7 @@ async function init() {
     await showMenu();
     return;
   }
+  try { autoDesired = localStorage.getItem('wt-auto-' + wid) !== '0'; } catch(e) { autoDesired = true; }
 
   try {
     const storedCode = localStorage.getItem('wt-code-' + wid) || '';
@@ -2480,15 +2681,16 @@ function updateCastBtn() {
 
 // ── Cast queue ──────────────────────────────────────────────────────────────
 //
-// The queue exists for seamless, preloaded panel changes — NOT for auto-advance.
-// Graham's ruling (2026-09-15): "would have it up indefinitely or until
-// disconnect". The phone is the remote and the TV is the display; the picture
-// changes when he changes it and at no other time.
+// The queue exists for seamless, preloaded panel changes. The receiver itself
+// never walks on to another item: REPEAT_SINGLE makes it repeat the current
+// clip, so the panel holds and the phone stays the remote. In Show mode the
+// phone is what moves on — after the cast mix's narration ends and a short
+// breath, it jumps the queue to the next panel (Graham, 2026-12-21: "auto
+// advance after the narration… then it becomes a real show"). Turn Auto off
+// and the panel holds indefinitely, as before.
 //
-// REPEAT_SINGLE is what buys that. At the end of an item the receiver repeats
-// that same item instead of walking to the next one, so the panel holds. The
-// baked clip already carries a long silent tail after its narration, so the
-// repeat is not reached in any realistic sitting — and if it ever is, it
+// The baked clip already carries a long silent tail after its narration, so
+// the repeat is not reached in any realistic sitting — and if it ever is, it
 // re-shows the same picture rather than jumping to a different panel.
 //
 // This is why the clip length did NOT change when the queue landed: the tail is
@@ -2614,12 +2816,12 @@ function castPanel(i, data) {
   castCurrentStill = null;
 
   // A narration clip (baked into a 600s hold video or queued) finishes its
-  // audio near the start; cue Next on the phone when the spoken part ends.
+  // audio near the start; cue Next on the phone when the spoken part ends and,
+  // in Show mode, move the TV on to the next panel shortly afterwards.
   // cast_duration covers the cast mix (music lead-in/outro around narration).
   if (data.narration) {
     var contSec = Number(data.cast_duration || data.narration_duration) || 30;
-    var contMs = contSec * 1000 + 800;
-    castContinueTimer = setTimeout(showContinue, contMs);
+    scheduleCastContinue(i, contSec * 1000 + 800);
   }
 
   // Queue first — a jump is preloaded and seamless where a fresh loadMedia is not.

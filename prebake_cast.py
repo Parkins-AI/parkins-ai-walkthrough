@@ -48,9 +48,13 @@ _HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; prebake-cast/1.0)"}
 # the long still cheap to encode and tiny on disk.
 HOLD_SECONDS = 600
 HOLD_FPS = 1
-# Seconds each image is shown before rotating to the next — matches the web
-# carousel's 5s auto-advance so cast and web stay in step.
-PER_IMAGE_SECONDS = 5
+# Fallback seconds each image is shown before rotating when a panel carries no
+# per-picture cue map (silent slideshows) — calm, matching the viewer's fallback.
+PER_IMAGE_SECONDS = 9
+# Cast mixes (soundtrack.mp3) place narration at 2.0 s after a music lead-in
+# (CAST_PRE in build_soundtrack.py). Panels with image_cues use narration.mp3
+# timing, so their clip cues are shifted by this much.
+CAST_LEAD_SECONDS = 2.0
 
 # Cast caps *image* media at 720p, but this bakes **video**, which is not capped
 # there — H.264 1080p plays across the Chromecast line. Baking at 1080p is what
@@ -61,7 +65,7 @@ FRAME_H = 1080
 # Bumped when the bake changes in a way that makes existing files stale.
 # Written into the MP4 comment; with +faststart the moov atom carrying it sits at
 # the head of the file, so a small Range read can tell current from stale.
-BAKE_STAMP = f"castbake-v4-{FRAME_W}x{FRAME_H}"
+BAKE_STAMP = f"castbake-v5-{FRAME_W}x{FRAME_H}"
 
 
 # Walkthroughs with an entry_code serve a *stub* manifest with no panels[] unless
@@ -308,18 +312,20 @@ def _normalize(image: Path, out: Path) -> bool:
     return result.returncode == 0 and out.stat().st_size > 0
 
 
-def bake_cast(images: list[Path], audio: Path | None, out: Path, workdir: Path) -> bool:
-    """Bake a FRAME_W×FRAME_H landscape MP4 that rotates through the panel's images at
-    PER_IMAGE_SECONDS each (matching the web carousel), looping to fill
+def bake_cast(images: list[Path], audio: Path | None, out: Path, workdir: Path,
+              cues: list[float] | None = None) -> bool:
+    """Bake a FRAME_W×FRAME_H landscape MP4 from the panel's images.
+
+    With `cues` (seconds into the clip timeline, one per image, ascending), each
+    picture is held for its own span and the last one stays up for the rest of
+    HOLD_SECONDS — the pictures move with the narration instead of flipping on a
+    fixed drumbeat. Without cues the images cycle every PER_IMAGE_SECONDS to fill
     HOLD_SECONDS. Audio plays once at the start, then silence — so casting keeps
-    the picture rotating with no video→photo flicker. When there is no narration
-    (audio is None) the clip is baked silent — the whole point on Cast is a clean,
-    flicker-free slideshow that holds each photo for a fixed interval and sits on
-    the panel until the viewer advances.
+    the picture rotating with no video→photo flicker.
 
     A single image collapses to the previous behaviour: one still held for the
     whole duration."""
-    # Normalize every image to identical 1280×720 frames.
+    # Normalize every image to identical 1080p frames.
     norms: list[Path] = []
     for idx, img in enumerate(images):
         norm = workdir / f"norm_{idx}.png"
@@ -327,19 +333,36 @@ def bake_cast(images: list[Path], audio: Path | None, out: Path, workdir: Path) 
             return False
         norms.append(norm)
 
-    # Build a concat list that repeats the image cycle enough times to exceed
-    # HOLD_SECONDS; the final -t truncates to the exact hold length.
-    n = len(norms)
-    cycle_len = n * PER_IMAGE_SECONDS
-    cycles = max(1, (HOLD_SECONDS // cycle_len) + 1)
     list_path = workdir / "slides.txt"
     lines: list[str] = []
-    for _ in range(cycles):
-        for norm in norms:
+    n = len(norms)
+    use_cues = bool(cues) and len(cues) == n and n > 0
+    if use_cues:
+        # Integer-second cue grid (the clip runs at HOLD_FPS = 1).
+        c = [max(0.0, float(x)) for x in cues]
+        c[0] = 0.0
+        for k in range(1, n):
+            if c[k] < c[k - 1] + 1.0:
+                c[k] = c[k - 1] + 1.0
+        for k, norm in enumerate(norms):
+            end = c[k + 1] if k + 1 < n else float(HOLD_SECONDS)
+            dur = max(1.0, end - c[k])
             lines.append(f"file '{norm.as_posix()}'")
-            lines.append(f"duration {PER_IMAGE_SECONDS}")
-    # concat demuxer needs the last file repeated (without duration) to flush it.
-    lines.append(f"file '{norms[-1].as_posix()}'")
+            lines.append(f"duration {dur:.3f}")
+        # The final picture's duration is the remainder to HOLD_SECONDS; repeat
+        # the file (no duration) so the concat demuxer flushes the last frame.
+        lines.append(f"file '{norms[-1].as_posix()}'")
+    else:
+        # Build a concat list that repeats the image cycle enough times to exceed
+        # HOLD_SECONDS; the final -t truncates to the exact hold length.
+        cycle_len = n * PER_IMAGE_SECONDS
+        cycles = max(1, (HOLD_SECONDS // cycle_len) + 1)
+        for _ in range(cycles):
+            for norm in norms:
+                lines.append(f"file '{norm.as_posix()}'")
+                lines.append(f"duration {PER_IMAGE_SECONDS}")
+        # concat demuxer needs the last file repeated (without duration) to flush it.
+        lines.append(f"file '{norms[-1].as_posix()}'")
     list_path.write_text("\n".join(lines) + "\n")
 
     # The cycle repeats the same handful of images for the full hold. Disabling
@@ -437,7 +460,16 @@ def process_panel(walkthrough_id: str, panel_id: str, cf_token: str) -> str:
                 return f"[{panel_id}] FAIL — audio download ({narration_file})"
             audio_arg = nar_local
 
-        if not bake_cast(image_locals, audio_arg, cast_local, tmpdir):
+        # Per-picture cue map (narration timeline) → clip timeline. The cast mix
+        # starts narration after CAST_LEAD_SECONDS; a plain narration.mp3 starts
+        # at 0.
+        cast_cues: list[float] | None = None
+        raw_cues = panel.get("image_cues")
+        if isinstance(raw_cues, list) and len(raw_cues) == len(image_files):
+            shift = CAST_LEAD_SECONDS if narration_file == panel.get("cast_audio") else 0.0
+            cast_cues = [float(x) + shift for x in raw_cues]
+
+        if not bake_cast(image_locals, audio_arg, cast_local, tmpdir, cues=cast_cues):
             return f"[{panel_id}] FAIL — ffmpeg"
 
         local_bytes = cast_local.stat().st_size
