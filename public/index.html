@@ -1799,6 +1799,10 @@ function revealSentences(panelView, fraction) {
   }
 }
 
+function showSentencesNow(panelView) {
+  panelView.querySelectorAll('.sentence').forEach(function(s) { s.classList.add('visible'); });
+}
+
 function startTextStagger(panelView) {
   const sents = panelView.querySelectorAll('.sentence');
   sents.forEach(function(s, i) {
@@ -1824,14 +1828,17 @@ function playNarration(panelView, i, data, startPaused) {
       setNarUi(true);
     } else {
       // No narration → image held on TV; show Continue promptly
+      showSentencesNow(panelView);
       showContinueSoon(800);
     }
-    startTextStagger(panelView);
+    if (data.narration) startTextStagger(panelView);
     return;
   }
 
   if (!data.narration) {
-    startTextStagger(panelView);
+    // No narration to sync against: show the lead prose straight away instead
+    // of leaving a blank block above the article for a couple of seconds.
+    showSentencesNow(panelView);
     return;
   }
 
