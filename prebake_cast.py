@@ -139,16 +139,58 @@ def download_file(url: str, dest: Path) -> bool:
 
 # ── R2 upload ────────────────────────────────────────────────────────────────
 
-def r2_upload(local: Path, r2_key: str, cf_token: str) -> None:
+def r2_upload(local: Path, r2_key: str, cf_token: str,
+              content_type: str = "video/mp4") -> None:
     cmd = (
         f'npx wrangler r2 object put "{R2_BUCKET}/{r2_key}"'
-        f' --file "{local}" --content-type video/mp4 --remote'
+        f' --file "{local}" --content-type {content_type} --remote'
     )
     env = {**os.environ, "CLOUDFLARE_API_TOKEN": cf_token}
     subprocess.check_call(
         cmd, shell=True, cwd=Path(__file__).parent, env=env,
         stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
     )
+
+
+def local_manifest_path(wid: str) -> Path | None:
+    """The local authoring manifest for a walkthrough, if we have one."""
+    for d in CODE_SEARCH_DIRS:
+        mf = Path(__file__).parent / d / wid / "manifest.json"
+        if mf.is_file():
+            return mf
+    return None
+
+
+def mark_cast_baked(wid: str, baked: bool, cf_token: str) -> None:
+    """Keep manifest.cast_baked truthful after a bake run.
+
+    The viewer only queues the pre-baked per-panel cast.mp4 files when the
+    manifest says every panel is baked; otherwise it falls back to receiver
+    stills and rotates them from the phone. Marking this only after a complete,
+    verified run is what keeps a half-baked walkthrough from sending the TV to
+    404s, and marking it for silent multi-image walkthroughs is what stops the
+    old single-first-image fallback from hiding the rest of each panel.
+    """
+    mf = local_manifest_path(wid)
+    if not mf:
+        log(f"  WARN: no local manifest for {wid}; cannot update cast_baked flag.")
+        return
+    manifest = json.loads(mf.read_text())
+    changed = False
+    if baked:
+        if manifest.get("cast_baked") is not True:
+            manifest["cast_baked"] = True
+            changed = True
+    else:
+        if "cast_baked" in manifest:
+            manifest.pop("cast_baked", None)
+            changed = True
+    if not changed:
+        return
+    mf.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+    r2_upload(mf, f"walkthroughs/{wid}/manifest.json", cf_token,
+              content_type="application/json")
+    log(f"  manifest cast_baked={'true' if baked else 'cleared'} for {wid}")
 
 
 def verify_uploaded(walkthrough_id: str, panel_id: str, expect_bytes: int) -> str | None:
@@ -486,6 +528,13 @@ def process_walkthrough(
     if ok + skip + fail != len(panels):
         log(f"  ERROR: {len(panels)} panels in, but only {ok + skip + fail} accounted for.")
         fail += len(panels) - (ok + skip + fail)
+
+    # Keep the manifest's cast_baked flag honest. Only a full, verified bake of
+    # every panel earns it; a partial run or any skip/fail clears it so the
+    # viewer never queues a panel that has no cast.mp4.
+    if panel_filter is None:
+        complete = (ok == len(panels) and skip == 0 and fail == 0)
+        mark_cast_baked(walkthrough_id, complete, cf_token)
     return ok, skip, fail
 
 
