@@ -327,6 +327,36 @@ Anchors are exact phrases in the clean script (tags stripped); `build_soundtrack
 [Soft, elegiac narration] Tied up at Caversham. The last lunch aboard. Dad on the blue saloon seat, still in his blue and black jacket, sailing-boat cushions beside him, low sun through the window. [pause] On the teak table, a bowl of sandwiches, two Beck's Blue… and a sign in careful capitals: Antifreeze in raw water cooling. Do not run engines. [slowly] She is winterised. The next person to start her engines will be someone else. [pause] [whispering, tender] In the heads, her towel is still on the rail. [softly] Shantung.
 ```
 
+## Show pacing — pictures follow the narration, then auto-advance (2026-12-21)
+
+Graham: "slow down the pictures to fit the narrative more and auto advance after the narration. Then it becomes a real show."
+
+- **Picture cues.** Every panel with 2+ pictures carries `image_cues` (seconds in the `narration.mp3` timeline, one per image in `images[]` order) and `image_cue_anchors` (the script phrase that brings each picture in). `build_image_cues.py` resolves them from the ElevenLabs character alignment, calibrating the clock from the panel's anchored SFX cues so pictures and sound effects share one timeline; its map is saved to `audio/image_cue_map.json`. The viewer moves the picture when narration `currentTime` passes each cue; the last picture holds to the end (and auto-advance). Any other narrated walkthrough without cues spreads its pictures evenly over `narration_duration`; a silent panel falls back to a calm 9 s dwell instead of the old 5 s flip.
+- **Cue map (hold in seconds):**
+
+| Panel | Images | Cues (s) | Holds (s) |
+|---|---:|---|---|
+| 01-for-sale | 2 | 0.0, 14.5 | 14.5, 11.5 |
+| 02-montmorency | 2 | 0.0, 15.79 | 15.79, 10.2 |
+| 03-approaching-marlow-lock | 2 | 0.0, 12.68 | 12.68, 9.23 |
+| 05-temple | 3 | 0.0, 7.41, 22.43 | 7.41, 15.02, 5.32 |
+| 06-medmenham | 2 | 0.0, 21.26 | 21.26, 16.18 |
+| 07-marsh-lock | 2 | 0.0, 10.45 | 10.45, 21.62 |
+| 08-headquarters | 2 | 0.0, 6.64 | 6.64, 13.32 |
+| 10-through-marsh-lock | 3 | 0.0, 4.38, 14.83 | 4.38, 10.45, 9.67 |
+| 11-fancy-houses | 2 | 0.0, 7.42 | 7.42, 16.68 |
+| 12-challenging-navigation | 2 | 0.0, 11.96 | 11.96, 7.34 |
+| 13-her-story | 2 | 0.0, 10.51 | 10.51, 20.76 |
+| 14-shiplake | 3 | 0.0, 5.48, 11.36 | 5.48, 5.88, 24.49 |
+| 15-haines-365 | 4 | 0.0, 5.02, 9.9, 14.19 | 5.02, 4.88, 4.29, 21.96 |
+| 16-lunch-aboard | 2 | 0.0, 18.05 | 18.05, 10.27 |
+| 18-back-with-guy | 6 | 0.0, 4.94, 10.11, 13.9, 17.82, 21.8 | 4.94, 5.17, 3.79, 3.92, 3.98, 15.82 |
+| 19-do-not-run-engines | 2 | 0.0, 28.27 | 28.27, 7.27 |
+
+  Panels 04, 09 and 17 are single-picture panels and have no cue list. A manual dot tap or swipe takes over the picture for that panel.
+- **Auto-advance (Show mode).** `Auto ✓` in the bottom dock (on by default, remembered per walkthrough in `localStorage['wt-auto-<wid>']`) advances to the next panel 2.6 s after the narration ends, so the music bed swells in the gap and carries straight into the next panel without restarting. Panel 19 ends with "The end — ↺ to listen again" and does not loop. Manual Next/Back/panel list, pausing, and turning Auto off all cancel a pending advance; turning Auto back on after a narration has ended advances after the gap. While casting, the phone drives the TV's queue on in the same way after `cast_duration`.
+- **Cast clips.** `prebake_cast.py` now uses the same cue map: `image_cues` + 2.0 s cast lead-in (1 fps grid), with the last picture held to 600 s; uncued panels keep the fallback dwell (now 9 s). Bake stamp `castbake-v5`; all 19 Shantung clips re-baked and verified.
+
 ## Pipeline / rebuild
 
 ```bash
@@ -334,10 +364,12 @@ Anchors are exact phrases in the clean script (tags stripped); `build_soundtrack
 python3 generate_narration.py --walkthrough shantung-2026 --raw-dir content/shantung-2026/audio/narration_raw
 # 2. music bed + narration/SFX mixes + cast mixes, patch panel/manifest, upload + verify live:
 path/to/venv/bin/python build_soundtrack.py          # needs numpy + scipy; --no-upload for local only
-# 3. re-bake cast.mp4 from panel.cast_audio and set manifest.cast_baked:
+# 3. resolve the picture cue map into panel.json (+ upload panel.json with --upload):
+python3 build_image_cues.py --upload
+# 4. re-bake cast.mp4 from panel.cast_audio and set manifest.cast_baked:
 python3 prebake_cast.py --walkthrough shantung-2026 --jobs 3
-# 4. deploy viewer/Worker changes and verify served index.html:
+# 5. deploy viewer/Worker changes and verify served index.html:
 bin/deploy.sh production
 ```
 
-The viewer changes for this work: `#music-btn`/`musEl` now loop the bed, auto-start on the first gesture (including the cover's Open the day), duck under narration via `musicTick()`, pause while casting, and use `cast_duration` for the cast Next cue; `prebake_cast.py` prefers `panel.cast_audio`. `sw.js` cache bumped to `walkthrough-v5`.
+The viewer changes for this work: `#music-btn`/`musEl` now loop the bed, auto-start on the first gesture (including the cover's Open the day), duck under narration via `musicTick()`, pause while casting, and use `cast_duration` for the cast Next cue; `prebake_cast.py` prefers `panel.cast_audio`. `sw.js` cache bumped to `walkthrough-v6`.
