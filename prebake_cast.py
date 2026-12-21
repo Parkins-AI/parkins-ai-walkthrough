@@ -61,7 +61,7 @@ FRAME_H = 1080
 # Bumped when the bake changes in a way that makes existing files stale.
 # Written into the MP4 comment; with +faststart the moov atom carrying it sits at
 # the head of the file, so a small Range read can tell current from stale.
-BAKE_STAMP = f"castbake-v3-{FRAME_W}x{FRAME_H}"
+BAKE_STAMP = f"castbake-v4-{FRAME_W}x{FRAME_H}"
 
 
 # Walkthroughs with an entry_code serve a *stub* manifest with no panels[] unless
@@ -406,7 +406,10 @@ def process_panel(walkthrough_id: str, panel_id: str, cf_token: str) -> str:
     elif panel.get("image"):
         image_files = [panel["image"]]
 
-    narration_file: str | None = panel.get("narration")
+    # A panel's baked audio is its cast mix when one exists (narration + SFX +
+    # ducked music bed, e.g. Shantung's soundtrack.mp3); otherwise the plain
+    # narration track is used, as before.
+    narration_file: str | None = panel.get("cast_audio") or panel.get("narration")
 
     if not image_files:
         return f"[{panel_id}] SKIP — no images (images={image_files})"
@@ -426,12 +429,12 @@ def process_panel(walkthrough_id: str, panel_id: str, cf_token: str) -> str:
                 return f"[{panel_id}] FAIL — image download ({image_file})"
             image_locals.append(image_local)
 
-        # Narration is optional: with it, the audio plays once; without it, the
-        # clip is a silent flicker-free slideshow.
+        # Narration/cast audio is optional: with it, the audio plays once;
+        # without it, the clip is a silent flicker-free slideshow.
         audio_arg: Path | None = None
         if narration_file:
             if not download_file(f"{base}/{narration_file}", nar_local):
-                return f"[{panel_id}] FAIL — narration download"
+                return f"[{panel_id}] FAIL — audio download ({narration_file})"
             audio_arg = nar_local
 
         if not bake_cast(image_locals, audio_arg, cast_local, tmpdir):

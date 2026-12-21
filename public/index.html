@@ -1211,7 +1211,10 @@ function buildSectionIndex() {
 }
 
 // ── State ──────────────────────────────────────────────────────────────────
-let manifest = null, currentIdx = -1, musicOn = false, wid = '', narPaused = false;
+let manifest = null, currentIdx = -1, wid = '', narPaused = false;
+let musicDesired = false, musicPlaying = false, musicTickTimer = null;
+const MUSIC_VOL_OPEN = 0.30;   // bed level when only the bed is playing
+const MUSIC_VOL_DUCK = 0.08;   // bed level under narration (~26 dB below voice)
 let navigating = false, pendingNav = null;
 let narTitle = '';
 let resumeTarget = 0, resumeDismissTimer = null;
@@ -2013,21 +2016,70 @@ window.addEventListener('popstate', function() {
 });
 
 // ── Music ──────────────────────────────────────────────────────────────────
+// The ambient bed (manifest.music, served at /api/walkthroughs/{wid}/music)
+// plays looped under the narration and is ducked while local narration runs,
+// swelling in pauses and between panels. On by default, but — like narration
+// under browser autoplay rules — it can only start on a user gesture, so the
+// cover's "Open the day" button (or any first tap/key) starts it; the Music
+// button toggles the person's intent.
+function narrationLocalPlaying() {
+  return !castSession && !!narEl.src && !narEl.paused && !narEl.ended && !narEl.error;
+}
+function musicTick() {
+  if (!musEl.src || musEl.paused) return;
+  var target = narrationLocalPlaying() ? MUSIC_VOL_DUCK : MUSIC_VOL_OPEN;
+  var v = musEl.volume;
+  var rate = target < v ? 0.22 : 0.06; // duck quickly under speech, swell gently after
+  v += (target - v) * rate;
+  musEl.volume = Math.max(0, Math.min(1, v));
+}
+function ensureMusicPlaying() {
+  if (!manifest || !manifest.music || !musicDesired || castSession) return;
+  if (!musEl.src) musEl.src = '/api/walkthroughs/' + wid + '/music';
+  if (!musEl.paused) { musicPlaying = true; return; }
+  var p;
+  try { p = musEl.play(); } catch (e) { musicPlaying = false; return; }
+  if (p && p.then) {
+    p.then(function() {
+      musicPlaying = true;
+      if (!musicTickTimer) musicTickTimer = setInterval(musicTick, 90);
+    }).catch(function() { musicPlaying = false; });
+  } else {
+    musicPlaying = true;
+    if (!musicTickTimer) musicTickTimer = setInterval(musicTick, 90);
+  }
+}
+function updateMusicBtn() {
+  $musicBtn.textContent = musicDesired ? '♪ On' : '♪ Music';
+  $musicBtn.classList.toggle('on', musicDesired);
+}
 function setupMusic() {
   if (!manifest.music) return;
   $musicBtn.style.display = '';
-  musEl.src = '/api/walkthroughs/' + wid + '/music';
-  musEl.volume = 0.12;
+  musEl.loop = true;
+  musEl.preload = 'auto';
+  musEl.volume = 0;
+  musicDesired = true;
+  updateMusicBtn();
   $musicBtn.addEventListener('click', function() {
-    if (musicOn) {
-      musEl.pause(); musicOn = false;
-      $musicBtn.textContent = '♪ Music'; $musicBtn.classList.remove('on');
+    musicDesired = !musicDesired;
+    updateMusicBtn();
+    if (musicDesired) {
+      ensureMusicPlaying();
     } else {
-      musEl.play().then(function() {
-        musicOn = true; $musicBtn.textContent = '♪ On'; $musicBtn.classList.add('on');
-      }).catch(function(){});
+      musEl.pause();
+      musicPlaying = false;
     }
   });
+  // Autoplay rules: a bed cannot start before a gesture. Any first tap or key
+  // starts it as soon as the person interacts, same as narration's play path.
+  ['pointerdown', 'touchstart', 'keydown'].forEach(function(ev) {
+    document.addEventListener(ev, function() {
+      if (musicDesired && !castSession) ensureMusicPlaying();
+    }, { passive: true });
+  });
+  // Try straight away too: some browsers allow it; a refusal is retried on gesture.
+  ensureMusicPlaying();
 }
 
 // ── Keyboard ───────────────────────────────────────────────────────────────
@@ -2263,6 +2315,8 @@ async function init() {
     $loading.classList.add('gone');
     await new Promise(function(resolve) {
       document.getElementById('cover-begin-btn').addEventListener('click', function() {
+        // This click is the user gesture: start the music bed with the walkthrough.
+        ensureMusicPlaying();
         $cs.classList.add('hidden');
         setTimeout(function() { $cs.style.display = 'none'; resolve(); }, 900);
       }, { once: true });
@@ -2561,8 +2615,10 @@ function castPanel(i, data) {
 
   // A narration clip (baked into a 600s hold video or queued) finishes its
   // audio near the start; cue Next on the phone when the spoken part ends.
+  // cast_duration covers the cast mix (music lead-in/outro around narration).
   if (data.narration) {
-    var contMs = (Number(data.narration_duration) || 30) * 1000 + 800;
+    var contSec = Number(data.cast_duration || data.narration_duration) || 30;
+    var contMs = contSec * 1000 + 800;
     castContinueTimer = setTimeout(showContinue, contMs);
   }
 
@@ -2638,6 +2694,8 @@ function castHoldImage(i, data, imgFile) {
 function onCastConnected() {
   updateCastBtn();
   setCastStatus('live', 'Casting to ' + castDeviceName());
+  // The TV's cast mix carries the music bed; keep the phone silent.
+  if (musEl) { musEl.pause(); musicPlaying = false; }
   stopNarration(); // stop local audio immediately
   if (currentIdx >= 0 && manifest) {
     var data = panelCache[currentIdx];
@@ -2659,6 +2717,9 @@ function onCastDisconnected() {
   hideCastStatus();
   castHolding = false;
   castCurrentStill = null;
+  // Resume the phone's music bed if it is wanted (browsers may hold it until
+  // the next tap, which the global gesture listener covers).
+  if (musicDesired) ensureMusicPlaying();
   if (castSlideshowTimer) { clearTimeout(castSlideshowTimer); castSlideshowTimer = null; }
 
   // Anything still queued from the cast session — a deferred Continue, the
