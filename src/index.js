@@ -235,6 +235,9 @@ async function listWalkthroughs(env) {
         const obj = await env.WALKTHROUGHS.get(`walkthroughs/${id}/manifest.json`);
         if (!obj) continue;
         const m = JSON.parse(await obj.text());
+        // An unlisted walkthrough (a surprise, a private book) is reachable by
+        // its id and entry code only; it never appears in the public list.
+        if (m.unlisted) continue;
         result.push({
           id,
           title: m.title || id,
