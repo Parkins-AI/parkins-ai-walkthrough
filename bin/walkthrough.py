@@ -61,6 +61,7 @@ ACTIVE_POINTER = CONTENT_ROOT / ".active-walkthrough"
 
 R2_BUCKET = "parkins-ai-walkthroughs"
 FFMPEG = "/opt/homebrew/bin/ffmpeg"
+PREBAKE_CAST = REPO_ROOT / "prebake_cast.py"
 
 WORKER_PROD = "https://walkthrough.parkins.ai"
 
@@ -484,11 +485,49 @@ def _next_ordinal(manifest: dict) -> int:
     return (max(ords) + 1) if ords else 1
 
 
+def auto_bake_cast(wid: str, panel_id: str) -> None:
+    """Bake and verify cast.mp4 for a changed panel, right after it goes live.
+
+    Authoring is the moment a walkthrough changes; leaving cast.mp4 for a later
+    manual prebake is how panels landed uncastable. prebake_cast.py also
+    re-audits the whole walkthrough and keeps manifest.cast_baked truthful.
+    If the bake fails the panel itself is already published, and prebake clears
+    cast_baked so the manifest does not claim the clip is ready.
+    """
+    print(f"  cast: baking {panel_id}…", flush=True)
+    res = subprocess.run(
+        [sys.executable, str(PREBAKE_CAST), "--walkthrough", wid,
+         "--panel", panel_id, "--jobs", "1"],
+        cwd=REPO_ROOT, capture_output=True, text=True,
+    )
+    ok_line = next((l.strip() for l in res.stdout.splitlines()
+                    if f"[{panel_id}]" in l and " OK " in l), "")
+    if res.returncode != 0 or not ok_line:
+        if res.stdout.strip():
+            sys.stderr.write(res.stdout[-2000:].rstrip() + "\n")
+        if res.stderr.strip():
+            sys.stderr.write(res.stderr[-1000:].rstrip() + "\n")
+        raise SystemExit(
+            f"panel was published, but automatic cast baking failed for {wid}/{panel_id}. "
+            f"Run: python3 prebake_cast.py --walkthrough {wid} --panel {panel_id}")
+    print(f"  cast: {ok_line}")
+
+
+def skip_bake_cast(wid: str) -> None:
+    """Honour --no-bake: remove cast_baked so the manifest claims nothing stale."""
+    manifest = read_manifest(wid)
+    if manifest.pop("cast_baked", None) is not None:
+        write_manifest(wid, manifest)
+        upload_manifest(wid)
+    print("  cast: skipped (--no-bake) — cast_baked cleared")
+
+
 def publish_panel(wid: str, *, title: str, subtitle: str = "", body: str,
                   image_paths: list[str], article_file: str | None = None,
                   article: str | None = None, section: str | None = None,
                   video: str | None = None, force: bool = False,
-                  identities: list[dict] | None = None) -> str:
+                  identities: list[dict] | None = None,
+                  bake: bool = True) -> str:
     """Write, upload and index one panel. Returns the panel id.
 
     Shared by `add-panel` (explicit) and `add` (the auto-feed entry point);
@@ -600,6 +639,11 @@ def publish_panel(wid: str, *, title: str, subtitle: str = "", body: str,
 
     write_manifest(wid, manifest)
     upload_manifest(wid)
+
+    if bake:
+        auto_bake_cast(wid, panel_id)
+    else:
+        print("  cast: skipped (--no-bake) — cast_baked left cleared")
     return panel_id
 
 
@@ -613,7 +657,7 @@ def cmd_add_panel(args: argparse.Namespace) -> None:
         wid, title=args.title, subtitle=args.subtitle, body=args.body,
         image_paths=list(args.image), article_file=args.article_file,
         article=args.article, section=args.section, video=args.video,
-        force=args.force)
+        force=args.force, bake=not getattr(args, "no_bake", False))
 
     entry_code = read_manifest(wid).get("entry_code")
     print(f"added panel '{panel_id}' to {wid}")
@@ -777,6 +821,10 @@ def cmd_add_photos(args: argparse.Namespace) -> None:
 
     print(f"appended {len(new_filenames)} photo(s) to {panel_id}: {', '.join(new_filenames)}")
     print(f"  panel now has {len(images)} image(s)")
+    if getattr(args, "no_bake", False):
+        skip_bake_cast(wid)
+    else:
+        auto_bake_cast(wid, panel_id)
 
 
 def cmd_add_video(args: argparse.Namespace) -> None:
@@ -818,6 +866,10 @@ def cmd_add_video(args: argparse.Namespace) -> None:
 
     verb = "replaced video on" if replacing else "added video to"
     print(f"{verb} {panel_id} (1 video max — this is the panel's only clip)")
+    if getattr(args, "no_bake", False):
+        skip_bake_cast(wid)
+    else:
+        auto_bake_cast(wid, panel_id)
 
 
 def _title_from_id(wid: str) -> str:
@@ -915,7 +967,8 @@ def cmd_add(args: argparse.Namespace) -> None:
             return
         sub = argparse.Namespace(walkthrough=wid, panel_id=args.append_to,
                                  image=[str(s) for s in sources],
-                                 identities=identities)
+                                 identities=identities,
+                                 no_bake=getattr(args, "no_bake", False))
         cmd_add_photos(sub)
         return
 
@@ -923,7 +976,8 @@ def cmd_add(args: argparse.Namespace) -> None:
         wid, title=args.title, subtitle=args.subtitle, body=args.body,
         image_paths=[str(s) for s in sources], article_file=args.article_file,
         article=args.article, section=args.section, video=args.video,
-        force=args.force, identities=identities)
+        force=args.force, identities=identities,
+        bake=not getattr(args, "no_bake", False))
 
     entry_code = read_manifest(wid).get("entry_code")
     print(f"added panel '{panel_id}' to {wid}")
@@ -1055,6 +1109,8 @@ def build_parser() -> argparse.ArgumentParser:
     ad.add_argument("--preset", default="trip", choices=sorted(THEME_PRESETS.keys()))
     ad.add_argument("--cover", default=None,
                     help="Cover image, if the walkthrough must be created")
+    ad.add_argument("--no-bake", action="store_true",
+                    help="Skip automatic cast.mp4 baking (leaves cast_baked cleared)")
     ad.set_defaults(func=cmd_add)
 
     a = sub.add_parser("add-panel", help="Add a panel from one or more images + commentary.")
@@ -1074,6 +1130,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="Optional path to a single video clip. Renders as the first "
                         "slide of the panel's gallery. One video max per panel.")
     a.add_argument("--force", action="store_true", help="Allow a duplicate slug")
+    a.add_argument("--no-bake", action="store_true",
+                   help="Skip automatic cast.mp4 baking (leaves cast_baked cleared)")
     a.set_defaults(func=cmd_add_panel)
 
     ap = sub.add_parser("add-photos",
@@ -1083,6 +1141,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--panel-id", required=True, help="Existing panel id, e.g. 06-birra-moretti")
     ap.add_argument("--image", required=True, action="append",
                     help="Path to a source image. Repeat to append several at once.")
+    ap.add_argument("--no-bake", action="store_true",
+                    help="Skip automatic cast.mp4 baking")
     ap.set_defaults(func=cmd_add_photos)
 
     av = sub.add_parser("add-video",
@@ -1091,6 +1151,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="Walkthrough id (defaults to .active-walkthrough)")
     av.add_argument("--panel-id", required=True, help="Existing panel id")
     av.add_argument("--video", required=True, help="Path to the source video clip")
+    av.add_argument("--no-bake", action="store_true",
+                    help="Skip automatic cast.mp4 baking")
     av.set_defaults(func=cmd_add_video)
 
     m = sub.add_parser("move-panel",

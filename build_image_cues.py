@@ -180,6 +180,15 @@ def main() -> int:
                 print(f"  FAILED {k}: {e}")
             return 1
         print(f"Uploaded {len(items)} panel.json files to R2.")
+        # The picture timing changed, so these panels' baked cast clips are
+        # stale. Re-bake them now; prebake keeps manifest.cast_baked truthful.
+        updated = [p.parent.name for p in to_upload]
+        if updated:
+            print(f"\nBaking cast videos for {len(updated)} updated panel(s)…")
+            cmd = [sys.executable, str(REPO / "prebake_cast.py"), "--walkthrough", "shantung-2026"]
+            for pid in updated:
+                cmd += ["--panel", pid]
+            subprocess.run(cmd, check=True, cwd=str(REPO))
     return 0
 
 
