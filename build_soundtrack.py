@@ -1011,6 +1011,11 @@ def main():
 
         manifest["music"] = "music.mp3"
         if not args.no_write:
+            # The soundtrack changed every panel's cast audio; clear cast_baked
+            # before publishing so casting falls back to stills until prebake
+            # has re-baked and verified every cast.mp4 below.
+            if not args.no_upload:
+                manifest.pop("cast_baked", None)
             manifest_path.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
             (AUDIO / "loudness_report.json").write_text(json.dumps({
                 "generated_by": "build_soundtrack.py",
@@ -1045,6 +1050,11 @@ def main():
             upload_all(items, workers=4)
             if not verify_live(manifest):
                 raise SystemExit("Live verification failed")
+            print("\nBaking cast videos for the new soundtrack…")
+            subprocess.run(
+                [sys.executable, str(REPO / "prebake_cast.py"), "--walkthrough", WID],
+                check=True, cwd=str(REPO),
+            )
     finally:
         shutil.rmtree(tmpdir, ignore_errors=True)
 

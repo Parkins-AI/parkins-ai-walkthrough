@@ -9,10 +9,15 @@ The existing asset route GET /api/walkthroughs/{id}/asset/{panelId}/cast.mp4
 serves the result — no Worker changes needed.
 
 Usage:
-    python3 prebake_cast.py                             # all four walkthroughs
+    python3 prebake_cast.py                             # every walkthrough
     python3 prebake_cast.py --walkthrough computing-heroes
     python3 prebake_cast.py --walkthrough computing-heroes --panel lovelace
+    python3 prebake_cast.py --walkthrough shantung-2026 --panel 01-for-sale --panel 05-temple
     python3 prebake_cast.py --jobs 6                    # parallel workers (default 4)
+
+Authoring commands (`bin/walkthrough.py`, `generate_narration.py`,
+`build_soundtrack.py`, `build_image_cues.py`) invoke this automatically for the
+panel(s) they add or change, so cast.mp4 never waits for a manual re-bake.
 """
 
 from __future__ import annotations
@@ -165,7 +170,21 @@ def local_manifest_path(wid: str) -> Path | None:
     return None
 
 
-def mark_cast_baked(wid: str, baked: bool, cf_token: str) -> None:
+def _set_cast_baked_flag(m: dict, baked: bool) -> bool:
+    if baked:
+        if m.get("cast_baked") is True:
+            return False
+        m["cast_baked"] = True
+        return True
+    if "cast_baked" in m:
+        m.pop("cast_baked", None)
+        return True
+    return False
+
+
+def mark_cast_baked(wid: str, baked: bool, cf_token: str,
+                    manifest: dict | None = None,
+                    entry_code: str | None = None) -> None:
     """Keep manifest.cast_baked truthful after a bake run.
 
     The viewer only queues the pre-baked per-panel cast.mp4 files when the
@@ -174,27 +193,57 @@ def mark_cast_baked(wid: str, baked: bool, cf_token: str) -> None:
     verified run is what keeps a half-baked walkthrough from sending the TV to
     404s, and marking it for silent multi-image walkthroughs is what stops the
     old single-first-image fallback from hiding the rest of each panel.
+
+    The flag is applied to the **live** manifest, not by re-uploading the local
+    authoring copy: a local manifest can lag R2 (a panel added from another
+    machine or worktree), and uploading it just to flip one flag would drop
+    panels from the live walkthrough. The local copy, when present, only gets
+    the same flag updated so the next authoring command reads a fresh value.
     """
     mf = local_manifest_path(wid)
-    if not mf:
-        log(f"  WARN: no local manifest for {wid}; cannot update cast_baked flag.")
-        return
-    manifest = json.loads(mf.read_text())
-    changed = False
-    if baked:
-        if manifest.get("cast_baked") is not True:
-            manifest["cast_baked"] = True
-            changed = True
+    local = None
+    if mf:
+        try:
+            local = json.loads(mf.read_text())
+        except Exception as exc:
+            log(f"  WARN: could not read local manifest for {wid}: {exc}")
+
+    if manifest is None:
+        code = local_entry_code(wid)
+        url = f"{WORKER_BASE}/api/walkthroughs/{wid}"
+        if code:
+            url += f"?code={urllib.parse.quote(code)}"
+        try:
+            manifest = fetch_json(url)
+        except Exception as exc:
+            log(f"  WARN: could not read live manifest for {wid} to update cast_baked: {exc}")
+            return
+        if manifest.get("code_required"):
+            log(f"  WARN: {wid} is code-gated and no code was found; cannot update cast_baked flag.")
+            return
     else:
-        if "cast_baked" in manifest:
-            manifest.pop("cast_baked", None)
-            changed = True
-    if not changed:
-        return
-    mf.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
-    r2_upload(mf, f"walkthroughs/{wid}/manifest.json", cf_token,
-              content_type="application/json")
-    log(f"  manifest cast_baked={'true' if baked else 'cleared'} for {wid}")
+        # fetch_json returns the manifest we already read from the Worker; it
+        # has no entry_code (deliberately stripped), so restore it from local.
+        manifest = dict(manifest)
+    if "entry_code" not in manifest:
+        code_known = (local.get("entry_code") if local else None) or entry_code
+        if code_known:
+            # The Worker strips entry_code from responses; restore it so writing
+            # the flag back never removes the gate from the live manifest.
+            manifest["entry_code"] = code_known
+
+    remote_changed = _set_cast_baked_flag(manifest, baked)
+    local_changed = _set_cast_baked_flag(local, baked) if local is not None else False
+    if local_changed and mf:
+        mf.write_text(json.dumps(local, indent=2, ensure_ascii=False) + "\n")
+
+    if remote_changed:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_manifest = Path(tmp) / "manifest.json"
+            tmp_manifest.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n")
+            r2_upload(tmp_manifest, f"walkthroughs/{wid}/manifest.json", cf_token,
+                      content_type="application/json")
+        log(f"  manifest cast_baked={'true' if baked else 'cleared'} for {wid}")
 
 
 def verify_uploaded(walkthrough_id: str, panel_id: str, expect_bytes: int) -> str | None:
@@ -491,9 +540,24 @@ def process_panel(walkthrough_id: str, panel_id: str, cf_token: str) -> str:
 
 # ── Walkthrough runner ────────────────────────────────────────────────────────
 
+def panels_all_served(walkthrough_id: str, panels: list[dict], workers: int = 8) -> tuple[bool, list[tuple[str, str]]]:
+    """Check every panel's cast.mp4 is really served. Returns (all_ok, missing)."""
+    missing: list[tuple[str, str]] = []
+    if not panels:
+        return True, missing
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futs = {pool.submit(probe_served, walkthrough_id, p["id"]): p["id"] for p in panels}
+        for fut in as_completed(futs):
+            ok, detail = fut.result()
+            if not ok:
+                missing.append((futs[fut], detail))
+    missing.sort()
+    return len(missing) == 0, missing
+
+
 def process_walkthrough(
     walkthrough_id: str,
-    panel_filter: str | None,
+    panel_filter: str | list[str] | None,
     jobs: int,
     cf_token: str,
     entry_code: str | None = None,
@@ -512,6 +576,8 @@ def process_walkthrough(
         manifest = fetch_json(manifest_url)
     except Exception as exc:
         log(f"  ERROR: could not fetch manifest: {exc}")
+        if panel_filter is not None:
+            mark_cast_baked(walkthrough_id, False, cf_token)
         return 0, 0, 1
 
     # Loudly, not silently. A gated walkthrough answers with a stub and no
@@ -521,19 +587,33 @@ def process_walkthrough(
         log(f"  ERROR: {walkthrough_id} is entry-code gated and no code was found.")
         log(f"         Pass --code, or add entry_code to a local manifest under "
             f"{'/, '.join(CODE_SEARCH_DIRS)}/{walkthrough_id}/manifest.json")
+        if panel_filter is not None:
+            mark_cast_baked(walkthrough_id, False, cf_token)
         return 0, 0, 1
 
-    panels = manifest.get("panels", [])
-    if not panels:
+    flag_manifest = dict(manifest)
+    if code and "entry_code" not in flag_manifest:
+        flag_manifest["entry_code"] = code
+    all_panels = manifest.get("panels", [])
+    if not all_panels:
         log(f"  ERROR: {walkthrough_id} returned a manifest with no panels.")
+        if panel_filter is not None:
+            mark_cast_baked(walkthrough_id, False, cf_token)
         return 0, 0, 1
-    if panel_filter:
-        panels = [p for p in panels if p["id"] == panel_filter]
-        if not panels:
-            log(f"  Panel '{panel_filter}' not found in manifest.")
-            return 0, 0, 0
 
-    log(f"  {len(panels)} panels (jobs={jobs})")
+    panels = all_panels
+    if panel_filter:
+        requested = [panel_filter] if isinstance(panel_filter, str) else list(panel_filter)
+        wanted = {x.strip() for x in requested if x and x.strip()}
+        known = {p["id"] for p in all_panels}
+        unknown = sorted(wanted - known)
+        if unknown:
+            log(f"  ERROR: panel(s) not found in manifest: {', '.join(unknown)}")
+            return 0, 0, len(unknown)
+        panels = [p for p in all_panels if p["id"] in wanted]
+        log(f"  {len(panels)} of {len(all_panels)} panel(s) selected (jobs={jobs})")
+    else:
+        log(f"  {len(all_panels)} panels (jobs={jobs})")
 
     results: list[str] = []
 
@@ -564,12 +644,27 @@ def process_walkthrough(
         log(f"  ERROR: {len(panels)} panels in, but only {ok + skip + fail} accounted for.")
         fail += len(panels) - (ok + skip + fail)
 
-    # Keep the manifest's cast_baked flag honest. Only a full, verified bake of
-    # every panel earns it; a partial run or any skip/fail clears it so the
-    # viewer never queues a panel that has no cast.mp4.
+    # Keep the manifest's cast_baked flag honest. Only every panel being baked
+    # and really served earns it; any skip/fail clears it so the viewer never
+    # queues a panel that has no cast.mp4. After a partial (authoring) run we
+    # audit the untouched panels too: the new clip alone is not enough if an
+    # older panel is still missing its own.
     if panel_filter is None:
         complete = (ok == len(panels) and skip == 0 and fail == 0)
-        mark_cast_baked(walkthrough_id, complete, cf_token)
+        mark_cast_baked(walkthrough_id, complete, cf_token,
+                        manifest=flag_manifest, entry_code=code)
+    else:
+        target_ok = (ok == len(panels) and skip == 0 and fail == 0)
+        if target_ok:
+            complete, missing = panels_all_served(walkthrough_id, all_panels)
+            if not complete:
+                log(f"  NOTE: {len(missing)} panel(s) still lack a served cast.mp4:")
+                for pid, detail in missing:
+                    log(f"    MISSING [{pid}] — {detail}")
+        else:
+            complete = False
+        mark_cast_baked(walkthrough_id, complete, cf_token,
+                        manifest=flag_manifest, entry_code=code)
     return ok, skip, fail
 
 
@@ -578,9 +673,10 @@ def process_walkthrough(
 def main() -> None:
     parser = argparse.ArgumentParser(description="Pre-bake cast.mp4 for Google Cast")
     parser.add_argument("--walkthrough", default=None,
-                        help="Single walkthrough ID (default: all four)")
-    parser.add_argument("--panel", default=None,
-                        help="Single panel ID within the walkthrough")
+                        help="Single walkthrough ID (default: every walkthrough)")
+    parser.add_argument("--panel", action="append", default=None,
+                        help="Panel ID within the walkthrough (repeat or "
+                             "comma-separate for several)")
     parser.add_argument("--jobs", type=int, default=4,
                         help="Parallel worker count (default: 4)")
     parser.add_argument("--verify-only", action="store_true",
@@ -603,10 +699,16 @@ def main() -> None:
 
     cf_token = get_cf_token()
 
+    panel_filters = None
+    if args.panel:
+        panel_filters = [x.strip() for item in args.panel for x in item.split(",") if x.strip()]
+        if not panel_filters:
+            panel_filters = None
+
     total_ok = total_skip = total_fail = 0
     for wid in walkthroughs:
         ok, skip, fail = process_walkthrough(
-            wid, args.panel, args.jobs, cf_token, args.code)
+            wid, panel_filters, args.jobs, cf_token, args.code)
         total_ok   += ok
         total_skip += skip
         total_fail += fail

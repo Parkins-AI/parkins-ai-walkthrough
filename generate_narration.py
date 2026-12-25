@@ -196,7 +196,7 @@ def r2_upload(local: Path, r2_key: str) -> None:
 
 def process_panel(walkthrough_id: str, panel_id: str, out_dir: Path | None = None,
                   raw_dir: Path | None = None, model_id: str = MODEL_ID,
-                  stability: float = STABILITY) -> None:
+                  stability: float = STABILITY) -> bool:
     panel_dir = walkthrough_root(walkthrough_id) / "panels" / panel_id
     panel_json_path = panel_dir / "panel.json"
 
@@ -206,7 +206,7 @@ def process_panel(walkthrough_id: str, panel_id: str, out_dir: Path | None = Non
     text = narration_text(panel_dir, panel)
     if not text:
         print(f"  [{panel_id}] No narration text — skipping.")
-        return
+        return False
 
     target_dir = raw_dir if raw_dir is not None else (out_dir or OUT_DIR)
     target_dir.mkdir(parents=True, exist_ok=True)
@@ -217,7 +217,7 @@ def process_panel(walkthrough_id: str, panel_id: str, out_dir: Path | None = Non
     synthesise(text, mp3_path, align_path, model_id=model_id, stability=stability)
 
     if raw_dir is not None:
-        return
+        return False
 
     duration = get_duration(mp3_path)
     print(f"  Duration: {duration}s")
@@ -236,6 +236,7 @@ def process_panel(walkthrough_id: str, panel_id: str, out_dir: Path | None = Non
     # Also upload updated panel.json to R2
     r2_json_key = f"walkthroughs/{walkthrough_id}/panels/{panel_id}/panel.json"
     r2_upload(panel_json_path, r2_json_key)
+    return True
 
 
 def main():
@@ -262,12 +263,23 @@ def main():
             sys.exit(1)
 
     print(f"Generating narration for {len(panels)} panels in '{wid}'…")
+    updated: list[str] = []
     for p in panels:
-        process_panel(wid, p["id"], Path(args.out_dir) if args.out_dir else None,
-                      Path(args.raw_dir) if args.raw_dir else None,
-                      model_id=args.model, stability=args.stability)
+        if process_panel(wid, p["id"], Path(args.out_dir) if args.out_dir else None,
+                         Path(args.raw_dir) if args.raw_dir else None,
+                         model_id=args.model, stability=args.stability):
+            updated.append(p["id"])
 
     print("\nAll panels done.")
+
+    # The narration changed these panels, so their baked cast clips are stale.
+    # Re-bake them now; prebake also re-audits the walkthrough's cast_baked flag.
+    if updated:
+        print(f"\nBaking cast videos for {len(updated)} updated panel(s)…")
+        cmd = [sys.executable, str(REPO_ROOT / "prebake_cast.py"), "--walkthrough", wid]
+        for pid in updated:
+            cmd += ["--panel", pid]
+        subprocess.run(cmd, check=True, cwd=str(REPO_ROOT))
 
 
 if __name__ == "__main__":
