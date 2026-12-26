@@ -87,7 +87,10 @@ async function handleAPI(request, env, url) {
 
   // GET /api/walkthroughs/{id}/asset/{panelId}/{filename}  → binary
   if (sub === 'asset' && parts.length === 6) {
-    return r2Get(env, `walkthroughs/${id}/panels/${parts[4]}/${parts[5]}`, mimeFor(parts[5]), request);
+    const file = parts[5];
+    // cast.mp4 is re-baked in place; no-cache makes a new bake visible at once.
+    return r2Get(env, `walkthroughs/${id}/panels/${parts[4]}/${file}`, mimeFor(file), request,
+                 file === 'cast.mp4' ? 'no-cache' : undefined);
   }
 
   // GET /api/walkthroughs/{id}/cover  → cover image
@@ -153,7 +156,7 @@ function jsonManifest(manifest) {
 // idempotency probe, which reads only the first few KB of a cast.mp4 to find the
 // bake stamp in its (faststart) moov atom. Without 206 support that probe would
 // have to download every baked file to decide it did not need rebaking.
-async function r2Get(env, key, contentType, request) {
+async function r2Get(env, key, contentType, request, cacheOverride) {
   const rangeHeader = request && request.headers.get('Range');
   const parsed = rangeHeader ? parseRange(rangeHeader) : null;
 
@@ -191,11 +194,11 @@ async function r2Get(env, key, contentType, request) {
     return jsonErr('Not found', 404);
   }
 
-  const cacheControl = contentType.startsWith('audio')
+  const cacheControl = cacheOverride ?? (contentType.startsWith('audio')
                        || contentType.startsWith('image')
                        || contentType.startsWith('video')
     ? 'public, max-age=3600'
-    : 'no-cache';
+    : 'no-cache');
 
   const headers = {
     'Content-Type': contentType,

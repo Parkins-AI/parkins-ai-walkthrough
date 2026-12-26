@@ -2558,11 +2558,16 @@ async function init() {
 // has neither. Gallery answers /cast-token with a short-lived signed token (the
 // same HMAC secret as its manifest access cookie) that is appended to media URLs.
 function castAssetPath(path) {
-  // v= is the cast bake revision (prebake_cast.py BAKE_STAMP): bump it with the
-  // stamp so a re-baked clip is never shadowed by an hour-old cached cast.mp4.
-  var out = path + (path.indexOf('?') >= 0 ? '&' : '?') + 'v=6';
-  if (castToken) out += '&cast=' + encodeURIComponent(castToken);
-  return out;
+  // No query string on cast media: some Cast receivers fail a video URL that
+  // carries one. Gallery's signed token rides as a path segment instead:
+  // /api/walkthroughs/<id>/cast/<token>/asset/<panel>/cast.mp4 (the file
+  // extension stays last, and walkthrough.parkins.ai needs no token).
+  if (!castToken) return path;
+  var prefix = '/api/walkthroughs/' + wid + '/';
+  if (path.indexOf(prefix) === 0) {
+    return prefix + 'cast/' + encodeURIComponent(castToken) + '/' + path.slice(prefix.length);
+  }
+  return path;
 }
 
 async function loadCastToken() {
