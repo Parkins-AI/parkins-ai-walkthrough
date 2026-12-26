@@ -70,7 +70,7 @@ FRAME_H = 1080
 # Bumped when the bake changes in a way that makes existing files stale.
 # Written into the MP4 comment; with +faststart the moov atom carrying it sits at
 # the head of the file, so a small Range read can tell current from stale.
-BAKE_STAMP = f"castbake-v5-{FRAME_W}x{FRAME_H}"
+BAKE_STAMP = f"castbake-v6-{FRAME_W}x{FRAME_H}"
 
 
 # Walkthroughs with an entry_code serve a *stub* manifest with no panels[] unless
@@ -438,13 +438,16 @@ def bake_cast(images: list[Path], audio: Path | None, out: Path, workdir: Path,
         # audio). tpad,fps together give 600 frames and one end timestamp for
         # video, audio and container alike.
         "-vf", f"tpad=stop_mode=clone:stop_duration=2,fps={HOLD_FPS}",
-        "-c:v", "libx264", "-pix_fmt", "yuv420p",
+        # H.264 High @ level 4.1 with <=4 reference frames: the level 5.1 that
+        # ref=16 forced at 1080p exceeds older Cast devices (1st-3rd gen Chromecast
+        # and many Cast-built-in TVs cap at 4.1/4.2) and stalls after metadata.
+        "-c:v", "libx264", "-profile:v", "high", "-level:v", "4.1", "-pix_fmt", "yuv420p",
         "-r", str(HOLD_FPS),
         "-crf", "28", "-preset", "veryfast",
-        "-x264-params", "keyint=99999:scenecut=0:ref=16:bframes=0",
+        "-x264-params", "keyint=99999:scenecut=0:ref=3:bframes=0",
     ]
     if audio is not None:
-        cmd += ["-c:a", "aac", "-b:a", "128k", "-af", "apad"]
+        cmd += ["-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2", "-af", "apad"]
     cmd += [
         "-t", str(HOLD_SECONDS),
         # Stamp what this bake is, and put the moov atom at the head so the
