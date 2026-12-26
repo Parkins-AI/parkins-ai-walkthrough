@@ -2067,7 +2067,7 @@ function playNarration(panelView, i, data, startPaused) {
 }
 
 // ── Navigate ───────────────────────────────────────────────────────────────
-async function goToPanel(i, skipCast) {
+async function goToPanel(i) {
   if (!manifest || i < 0 || i >= manifest.panels.length) return;
   // A rapid second tap during the short settle transition is queued, never
   // silently lost (the old `navigating` guard swallowed it).
@@ -2102,7 +2102,7 @@ async function goToPanel(i, skipCast) {
   renderNav();
   updateNavControls();
   playNarration(panelView, i, data);
-  if (castSession && !skipCast) castPanel(i, data); // drive TV when casting — phone leads, always
+  if (castSession) castPanel(i, data); // drive TV when casting — phone leads, always
 
   // After the settling transition, mark active for ongoing state
   setTimeout(function() {
@@ -2523,9 +2523,7 @@ async function init() {
   // endpoint is absent (404) and media is already public, so this is a no-op.
   await loadCastToken();
 
-  let wasCover = false;
   if (manifest.cover_screen) {
-    wasCover = true;
     onCover = true;
     const $cs = document.getElementById('cover-screen');
     document.getElementById('cover-title').textContent = manifest.title || '';
@@ -2545,17 +2543,10 @@ async function init() {
     });
   }
 
-  if (wasCover && castSession && manifest) {
-    // The TV is showing the cover. Load panel 1 on the phone silently, then start
-    // the preloaded cast queue at panel 1 so the show begins when Graham presses Begin.
-    await goToPanel(0, true);
-    if (!castLoadQueue(0)) {
-      var firstData = panelCache[0];
-      if (firstData) castPanel(0, firstData);
-    }
-  } else {
-    await goToPanel(0);
-  }
+  // If a Cast session is already connected on the cover, goToPanel(0) sends panel 1
+  // with a normal loadMedia (replacing the cover image); queueLoad while the cover
+  // is still the receiver's current media leaves the TV spinning on the chapter.
+  await goToPanel(0);
   $loading.classList.add('gone');
   if (savedPos > 0 && savedPos < manifest.panels.length) {
     showResumePrompt(savedPos);
