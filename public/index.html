@@ -676,6 +676,15 @@ html, body {
   transition: opacity 0.2s;
 }
 #cast-btn:hover { opacity: 0.7; }
+/* On the cover screen the launcher moves out of the header so it sits above the
+   full-screen cover (z-index 110) and can connect the TV before the show starts. */
+#cover-screen #cast-btn {
+  position: fixed; top: calc(env(safe-area-inset-top, 0px) + 18px); right: 18px;
+  z-index: 3; width: 32px; height: 32px;
+  --connected-color: var(--accent);
+  --disconnected-color: var(--text);
+  filter: drop-shadow(0 2px 6px rgba(0,0,0,0.65));
+}
 
 /* ── Cast status bar ─────────────────────────────────────────────────────────
    Once a session exists there was no visible sign of it and no way to re-send
@@ -683,7 +692,7 @@ html, body {
    simply off. This bar is that missing feedback surface. */
 #cast-status {
   position: fixed; left: 50%; transform: translateX(-50%);
-  top: calc(var(--header-h) + 8px); z-index: 60;
+  top: calc(var(--header-h) + 8px); z-index: 115;
   display: none; align-items: center; gap: 10px;
   max-width: min(92vw, 560px);
   padding: 8px 14px;
@@ -1248,6 +1257,9 @@ let castQueueIds = [], castQueueLoading = false;
 // that change is not mistaken for the TV moving by itself.
 let castJumpInFlight = false;
 let castAvailable = false, castMediaHad = false, castHolding = false;
+// Casting can begin on the cover screen (before panel 1 loads): remember that
+// state so a session connects to the cover image and starts the queue on Begin.
+let onCover = false, castToken = null, castBtnHome = null;
 let castContinueTimer = null, castSlideshowTimer = null, castCurrentStill = null;
 // Every deferred showContinue goes through this so teardown can cancel it. An
 // orphaned one firing after disconnect is what makes the phone look like it
@@ -2055,7 +2067,7 @@ function playNarration(panelView, i, data, startPaused) {
 }
 
 // ── Navigate ───────────────────────────────────────────────────────────────
-async function goToPanel(i) {
+async function goToPanel(i, skipCast) {
   if (!manifest || i < 0 || i >= manifest.panels.length) return;
   // A rapid second tap during the short settle transition is queued, never
   // silently lost (the old `navigating` guard swallowed it).
@@ -2090,7 +2102,7 @@ async function goToPanel(i) {
   renderNav();
   updateNavControls();
   playNarration(panelView, i, data);
-  if (castSession) castPanel(i, data); // drive TV when casting — phone leads, always
+  if (castSession && !skipCast) castPanel(i, data); // drive TV when casting — phone leads, always
 
   // After the settling transition, mark active for ongoing state
   setTimeout(function() {
@@ -2507,24 +2519,43 @@ async function init() {
   initOfflineBtn(wid); // async, runs in background — don't await
   const savedPos = getSavedPosition(); // read before goToPanel(0) overwrites it
 
+  // Gallery signs a short-lived Cast media token; on walkthrough.parkins.ai the
+  // endpoint is absent (404) and media is already public, so this is a no-op.
+  await loadCastToken();
+
+  let wasCover = false;
   if (manifest.cover_screen) {
+    wasCover = true;
+    onCover = true;
     const $cs = document.getElementById('cover-screen');
     document.getElementById('cover-title').textContent = manifest.title || '';
     document.getElementById('cover-subtitle').textContent = manifest.subtitle || '';
     document.getElementById('cover-bg').style.backgroundImage = 'url(/api/walkthroughs/' + wid + '/cover)';
     $cs.style.display = 'flex';
+    mountCastOnCover();
     $loading.classList.add('gone');
     await new Promise(function(resolve) {
       document.getElementById('cover-begin-btn').addEventListener('click', function() {
         // This click is the user gesture: start the music bed with the walkthrough.
         ensureMusicPlaying();
+        onCover = false;
         $cs.classList.add('hidden');
-        setTimeout(function() { $cs.style.display = 'none'; resolve(); }, 900);
+        setTimeout(function() { $cs.style.display = 'none'; unmountCastFromCover(); resolve(); }, 900);
       }, { once: true });
     });
   }
 
-  await goToPanel(0);
+  if (wasCover && castSession && manifest) {
+    // The TV is showing the cover. Load panel 1 on the phone silently, then start
+    // the preloaded cast queue at panel 1 so the show begins when Graham presses Begin.
+    await goToPanel(0, true);
+    if (!castLoadQueue(0)) {
+      var firstData = panelCache[0];
+      if (firstData) castPanel(0, firstData);
+    }
+  } else {
+    await goToPanel(0);
+  }
   $loading.classList.add('gone');
   if (savedPos > 0 && savedPos < manifest.panels.length) {
     showResumePrompt(savedPos);
@@ -2532,6 +2563,38 @@ async function init() {
 }
 
 // ── Cast (Chrome, Default Media Receiver CC1AD845) ─────────────────────────
+// Gallery's walkthrough routes need a session or the code cookie; a Cast receiver
+// has neither. Gallery answers /cast-token with a short-lived signed token (the
+// same HMAC secret as its manifest access cookie) that is appended to media URLs.
+function castAssetPath(path) {
+  if (!castToken) return path;
+  return path + (path.indexOf('?') >= 0 ? '&' : '?') + 'cast=' + encodeURIComponent(castToken);
+}
+
+async function loadCastToken() {
+  try {
+    const res = await fetch('/api/walkthroughs/' + wid + '/cast-token', { credentials: 'same-origin', cache: 'no-store' });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.token) castToken = data.token;
+  } catch (e) {}
+}
+
+function mountCastOnCover() {
+  if (!$castBtn) return;
+  var cs = document.getElementById('cover-screen');
+  if (!cs) return;
+  if (!castBtnHome) castBtnHome = { parent: $castBtn.parentNode, next: $castBtn.nextSibling };
+  if ($castBtn.parentNode !== cs) cs.appendChild($castBtn);
+}
+
+function unmountCastFromCover() {
+  if (!$castBtn || !castBtnHome) return;
+  var p = castBtnHome.parent;
+  if (p) p.insertBefore($castBtn, castBtnHome.next && castBtnHome.next.parentNode === p ? castBtnHome.next : null);
+  castBtnHome = null;
+}
+
 function initCastApi() {
   const ctx = cast.framework.CastContext.getInstance();
   ctx.setOptions({
@@ -2589,7 +2652,8 @@ function initCastApi() {
                 // DMR drops a still image after its short photo-display interval;
                 // re-assert the image currently on the TV so the panel picture
                 // stays up until the viewer advances or disconnects.
-                if (currentIdx >= 0) castHoldImage(currentIdx, panelCache[currentIdx], castCurrentStill);
+                if (onCover && manifest) castCover();
+                else if (currentIdx >= 0) castHoldImage(currentIdx, panelCache[currentIdx], castCurrentStill);
               } else if (castMediaHad) {
                 // Narration clip ended. The baked cast.mp4 already holds the
                 // panel picture for the rest of its length, so swapping in a
@@ -2656,6 +2720,11 @@ function castLoadErrorText(err, wasBaked) {
 
 function castResendCurrent() {
   if (!castSession) { hideCastStatus(); return; }
+  if (onCover && manifest) {
+    setCastStatus('live', 'Sending to ' + castDeviceName() + '…');
+    castCover();
+    return;
+  }
   if (currentIdx < 0 || !manifest) return;
   var data = panelCache[currentIdx];
   if (!data) return;
@@ -2698,7 +2767,7 @@ function updateCastBtn() {
 
 function castQueueItem(i) {
   var panelId = manifest.panels[i].id;
-  var absUrl  = new URL('/api/walkthroughs/' + wid + '/asset/' + panelId + '/cast.mp4',
+  var absUrl  = new URL(castAssetPath('/api/walkthroughs/' + wid + '/asset/' + panelId + '/cast.mp4'),
                         window.location.origin).href;
   var mi   = new chrome.cast.media.MediaInfo(absUrl, 'video/mp4');
   var meta = new chrome.cast.media.GenericMediaMetadata();
@@ -2783,7 +2852,7 @@ function castJumpTo(i) {
 function castLoadMedia(mediaUrl, contentType, title, subtitle, baked) {
   if (!castSession) return;
   // Cast receiver needs an absolute URL reachable from the internet.
-  var absUrl = new URL(mediaUrl, window.location.origin).href;
+  var absUrl = new URL(castAssetPath(mediaUrl), window.location.origin).href;
   var mi     = new chrome.cast.media.MediaInfo(absUrl, contentType);
   var meta   = new chrome.cast.media.GenericMediaMetadata();
   meta.title    = title    || '';
@@ -2893,12 +2962,28 @@ function castHoldImage(i, data, imgFile) {
                 contentType, data.title, data.subtitle, false);
 }
 
+function castCover() {
+  if (!castSession || !manifest) return;
+  if (castSlideshowTimer) { clearTimeout(castSlideshowTimer); castSlideshowTimer = null; }
+  if (castContinueTimer) { clearTimeout(castContinueTimer); castContinueTimer = null; }
+  castCurrentStill = null;
+  castHolding = true;
+  castMediaHad = false;
+  castLoadMedia('/api/walkthroughs/' + wid + '/cover', 'image/jpeg',
+                manifest.title || '', manifest.subtitle || '', false);
+}
+
 function onCastConnected() {
   updateCastBtn();
   setCastStatus('live', 'Casting to ' + castDeviceName());
   // The TV's cast mix carries the music bed; keep the phone silent.
   if (musEl) { musEl.pause(); musicPlaying = false; }
   stopNarration(); // stop local audio immediately
+  if (onCover && manifest) {
+    // Connected on the cover: show the cover on the TV, ready for the show.
+    castCover();
+    return;
+  }
   if (currentIdx >= 0 && manifest) {
     var data = panelCache[currentIdx];
     if (data) {
