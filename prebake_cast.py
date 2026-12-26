@@ -368,12 +368,13 @@ def bake_cast(images: list[Path], audio: Path | None, out: Path, workdir: Path,
     With `cues` (seconds into the clip timeline, one per image, ascending), each
     picture is held for its own span and the last one stays up for the rest of
     HOLD_SECONDS — the pictures move with the narration instead of flipping on a
-    fixed drumbeat. Without cues the images cycle every PER_IMAGE_SECONDS to fill
-    HOLD_SECONDS. Audio plays once at the start, then silence — so casting keeps
-    the picture rotating with no video→photo flicker.
+    fixed drumbeat. Without cues each image is shown once at PER_IMAGE_SECONDS
+    and the last picture holds for the rest of HOLD_SECONDS (one H.264 level 4.1
+    pass through the images, instead of re-encoding every cycle larger). Audio
+    plays once at the start, then silence — so casting keeps the picture up with
+    no video→photo flicker.
 
-    A single image collapses to the previous behaviour: one still held for the
-    whole duration."""
+    A single image is one still held for the whole duration."""
     # Normalize every image to identical 1080p frames.
     norms: list[Path] = []
     for idx, img in enumerate(images):
@@ -402,14 +403,21 @@ def bake_cast(images: list[Path], audio: Path | None, out: Path, workdir: Path,
         # the file (no duration) so the concat demuxer flushes the last frame.
         lines.append(f"file '{norms[-1].as_posix()}'")
     else:
-        # Build a concat list that repeats the image cycle enough times to exceed
-        # HOLD_SECONDS; the final -t truncates to the exact hold length.
+        # Show every image once, then hold the last one for the rest of the clip.
+        # Repeating the cycle filled 600s with a new full-frame P-frame at every
+        # image change once the encoder had to stay at level 4.1 (ref=3); one
+        # pass keeps the cast honest to the panel and the file small.
         cycle_len = n * PER_IMAGE_SECONDS
-        cycles = max(1, (HOLD_SECONDS // cycle_len) + 1)
-        for _ in range(cycles):
+        if n == 1:
+            lines.append(f"file '{norms[0].as_posix()}'")
+            lines.append(f"duration {HOLD_SECONDS}")
+        else:
             for norm in norms:
                 lines.append(f"file '{norm.as_posix()}'")
                 lines.append(f"duration {PER_IMAGE_SECONDS}")
+            hold = max(1, HOLD_SECONDS - cycle_len)
+            lines.append(f"file '{norms[-1].as_posix()}'")
+            lines.append(f"duration {hold}")
         # concat demuxer needs the last file repeated (without duration) to flush it.
         lines.append(f"file '{norms[-1].as_posix()}'")
     list_path.write_text("\n".join(lines) + "\n")
