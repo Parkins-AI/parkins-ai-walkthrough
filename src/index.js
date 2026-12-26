@@ -41,6 +41,15 @@ export function galleryRedirect(env, request, url) {
 }
 
 async function handleAPI(request, env, url) {
+  // CORS preflight for the Cast receiver fetching cover/cast media (Range allowed).
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: {
+      'Access-Control-Allow-Origin': '*',
+      'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+      'Access-Control-Allow-Headers': 'Range, Content-Type, Accept, Origin, If-None-Match, If-Modified-Since',
+      'Access-Control-Max-Age': '86400',
+    } });
+  }
   const parts = url.pathname.slice(1).split('/'); // strip leading /
   // ['api', 'walkthroughs', '{id}', ...]
 
